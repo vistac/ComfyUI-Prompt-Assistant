@@ -23,6 +23,7 @@ import { PopupManager } from "../utils/popupManager.js";
 import { MarkdownNoteTranslate } from "../utils/markdownNoteTranslate.js";
 import { showPromptTranslationDialog, beginGlobalQuery, endGlobalQuery } from "./translationDialog.js";
 import { detectMode, extractionPrompt, translationSystemPrompt } from "./promptChatPrompt.js";
+import { createSettingsDialog, closeModalWithAnimation } from "./uiComponents.js";
 
 
 
@@ -41,6 +42,35 @@ function isPromptNodeWidget(widget) {
 }
 
 const translationSessions = new Map();
+
+function showLibrarySavingDialog() {
+    const modal = createSettingsDialog({
+        title: "加入 Prompt Library",
+        dialogClassName: "pa-library-save-dialog",
+        isConfirmDialog: true,
+        hideFooter: true,
+        disableBackdropAndCloseOnClickOutside: true,
+        renderContent: (content) => {
+            const row = document.createElement("div");
+            row.className = "pa-library-save-content";
+            const spinner = document.createElement("div");
+            spinner.className = "pa-library-save-spinner";
+            const text = document.createElement("div");
+            text.textContent = "正在加入 Prompt Library…";
+            row.append(spinner, text);
+            content.appendChild(row);
+        },
+    });
+    if (!modal) return { close: () => {} };
+    return {
+        close: () => {
+            const overlay = modal.previousElementSibling?.classList.contains("settings-modal-overlay")
+                ? modal.previousElementSibling
+                : null;
+            closeModalWithAnimation(modal, overlay);
+        },
+    };
+}
 
 // ====================== 工具函式 ======================
 
@@ -1358,6 +1388,13 @@ class PromptAssistant {
             // Restore button order
             container.restoreOrder();
 
+            // 新按鈕固定放在翻譯左邊，即使已有儲存的按鈕順序也一樣
+            const libraryButton = widget.buttons.library;
+            const translateButton = widget.buttons.translate;
+            if (libraryButton && translateButton && libraryButton.parentElement === translateButton.parentElement) {
+                translateButton.parentElement.insertBefore(libraryButton, translateButton);
+            }
+
 
 
             // Setup Positioning
@@ -2075,6 +2112,73 @@ class PromptAssistant {
                         }
                     ];
                 }
+            },
+            {
+                id: 'library',
+                title: '加入 Prompt Library',
+                icon: 'icon-library',
+                onClick: async (e, widget) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const button = e.currentTarget;
+                    if (button.disabled) return;
+
+                    const prompt = getInputValue(widget)?.trim();
+                    if (!prompt) {
+                        UIToolkit.showStatusTip(button, 'warn', '沒有可加入的 prompt');
+                        return;
+                    }
+
+                    button.disabled = true;
+                    const savingDialog = showLibrarySavingDialog();
+                    try {
+                        let llmConfig = {};
+                        try {
+                            const response = await fetch(APIService.getApiUrl('/config/llm'));
+                            if (response.ok) llmConfig = await response.json();
+                        } catch {
+                            llmConfig = {};
+                        }
+                        const provider = llmConfig.provider === 'ollama' ? 'ollama' : 'openai';
+                        const mode = detectMode();
+                        const type = mode.startsWith('h3_') ? 'video' : 'image';
+                        const response = await fetch('/prompt-chat/library', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                type,
+                                title: '',
+                                english_prompt: prompt,
+                                tags: [],
+                                vector: true,
+                                workflow_id: '',
+                                workflow_hash_input: '',
+                                workflow_json: '',
+                                asset: null,
+                                llm: {
+                                    provider,
+                                    base_url: llmConfig.base_url || '',
+                                    api_key: llmConfig.api_key || '',
+                                    model: llmConfig.model || '',
+                                },
+                                embedding_base_url: provider === 'ollama' ? (llmConfig.base_url || '') : '',
+                                embedding_model: 'bge-m3:latest',
+                            }),
+                        });
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok || data.error) {
+                            throw new Error(data.error || `HTTP ${response.status}`);
+                        }
+                        UIToolkit.showStatusTip(button, 'success', '已加入 Prompt Library');
+                    } catch (error) {
+                        logger.error(`加入 Prompt Library 失敗: ${error.message}`);
+                        UIToolkit.showStatusTip(button, 'error', `加入失敗: ${error.message}`);
+                    } finally {
+                        savingDialog.close();
+                        button.disabled = false;
+                    }
+                },
+                visible: !isNoteNode
             },
             {
                 id: 'translate',

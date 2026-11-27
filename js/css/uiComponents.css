@@ -3557,3 +3557,27 @@ th .pa-trans-text {
     cursor: not-allowed !important;
     opacity: 0.5 !important;
 }
+/* Prompt Library 儲存中的小型 spinner dialog */
+.settings-modal.pa-library-save-dialog {
+    width: min(90vw, 360px) !important;
+    min-height: auto !important;
+}
+.pa-library-save-content {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 4px;
+    font-size: 14px;
+}
+.pa-library-save-spinner {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 3px solid #3f3f46;
+    border-top-color: #3b82f6;
+    animation: pa-library-save-spin 0.8s linear infinite;
+}
+@keyframes pa-library-save-spin {
+    to { transform: rotate(360deg); }
+}
