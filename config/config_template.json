@@ -1,10 +1,6 @@
 {
     "__config_version": "2.1",
     "__comment": "提示词小助手配置文件模板",
-    "baidu_translate": {
-        "app_id": "",
-        "secret_key": ""
-    },
     "model_services": [
         {
             "id": "zhipu",
@@ -109,7 +105,7 @@
             "model": "glm-4v-flash"
         },
         "translate": {
-            "service": "baidu",
+            "service": "",
             "model": ""
         }
     }

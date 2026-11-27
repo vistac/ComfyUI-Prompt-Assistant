@@ -1,33 +1,33 @@
 /**
- * 资源管理器
- * 统一管理所有资源的加载、缓存和访问
+ * 資源管理器
+ * 統一管理所有資源的載入、快取和訪問
  */
 
 import { logger } from './logger.js';
 import { APIService } from '../services/api.js';
 
 class ResourceManager {
-    // 资源缓存
+    // 資源快取
     static #iconCache = new Map();
     static #styleCache = new Map();
     static #scriptCache = new Map();
-    static #tagCache = null;  // 修改为单一变量存储
-    static #userTagCache = null;  // 用户自定义标签缓存
+    static #tagCache = null;  // 修改為單一變數儲存
+    static #userTagCache = null;  // 使用者自訂標籤快取
 
-    // 初始化状态
+    // 初始化狀態
     static #initialized = false;
     static #initializing = false;
 
     /**
-     * 初始化资源管理器
+     * 初始化資源管理器
      */
     static init() {
-        // 已经初始化过，直接返回
+        // 已經初始化過，直接返回
         if (this.#initialized) {
             return true;
         }
 
-        // 正在初始化中，避免重复
+        // 正在初始化中，避免重複
         if (this.#initializing) {
             return false;
         }
@@ -35,7 +35,7 @@ class ResourceManager {
         this.#initializing = true;
 
         try {
-            // 加载所有资源
+            // 載入所有資源
             this.#loadIcons();
             this.#loadStyles();
             this.#loadTagData();
@@ -44,51 +44,51 @@ class ResourceManager {
             this.#initialized = true;
             this.#initializing = false;
 
-            logger.log("资源管理器 | 初始化完成");
+            logger.log("資源管理器 | 初始化完成");
             return true;
         } catch (error) {
-            logger.error(`资源管理器 | 初始化失败 | ${error.message}`);
+            logger.error(`資源管理器 | 初始化失敗 | ${error.message}`);
             this.#initializing = false;
             return false;
         }
     }
 
     /**
-     * 获取资源的绝对URL
+     * 取得資源的絕對URL
      */
     static getResourceUrl(relativePath) {
         return new URL(relativePath, import.meta.url).href;
     }
 
     /**
-     * 获取CSS文件的URL
+     * 取得CSS檔案的URL
      */
     static getCssUrl(cssFileName) {
         return this.getResourceUrl(`../css/${cssFileName}`);
     }
 
     /**
-     * 获取资源目录中的资源URL
+     * 取得資源目錄中的資源URL
      */
     static getAssetUrl(assetFileName) {
         return this.getResourceUrl(`../assets/${assetFileName}`);
     }
 
     /**
-     * 获取库文件的URL
+     * 取得庫檔案的URL
      */
     static getLibUrl(libFileName) {
         return this.getResourceUrl(`../lib/${libFileName}`);
     }
 
-    // ====================== 图标管理 ======================
+    // ====================== 圖示管理 ======================
 
     /**
-     * 加载所有图标
+     * 載入所有圖示
      * @private
      */
     static #loadIcons() {
-        // 所有需要加载的图标列表
+        // 所有需要載入的圖示列表
         const iconsToLoad = [
             'icon-main.svg',
             'icon-history.svg',
@@ -106,11 +106,11 @@ class ResourceManager {
         let loaded = 0;
         let failed = 0;
 
-        // 逐个加载图标
+        // 逐個載入圖示
         iconsToLoad.forEach(iconName => {
             const iconUrl = this.getAssetUrl(iconName);
 
-            // 使用fetch加载SVG内容
+            // 使用fetch載入SVG內容
             fetch(iconUrl)
                 .then(response => {
                     if (!response.ok) {
@@ -119,29 +119,29 @@ class ResourceManager {
                     return response.text();
                 })
                 .then(svgContent => {
-                    // 缓存SVG内容
+                    // 快取SVG內容
                     this.#iconCache.set(iconName, svgContent);
                     loaded++;
 
-                    // 所有图标加载完成后输出日志
+                    // 所有圖示載入完成後輸出日誌
                     if (loaded + failed === iconsToLoad.length) {
-                        logger.debug(`图标加载完成 | 成功:${loaded}个 | 失败:${failed}个`);
+                        logger.debug(`圖示載入完成 | 成功:${loaded}個 | 失敗:${failed}個`);
                     }
                 })
                 .catch(error => {
                     failed++;
-                    logger.warn(`图标加载失败 | ${iconName} | ${error.message}`);
+                    logger.warn(`圖示載入失敗 | ${iconName} | ${error.message}`);
 
-                    // 所有图标加载完成后输出日志
+                    // 所有圖示載入完成後輸出日誌
                     if (loaded + failed === iconsToLoad.length) {
-                        logger.debug(`图标加载完成 | 成功:${loaded}个 | 失败:${failed}个`);
+                        logger.debug(`圖示載入完成 | 成功:${loaded}個 | 失敗:${failed}個`);
                     }
                 });
         });
     }
 
     /**
-     * 获取缓存的图标
+     * 取得快取的圖示
      */
     static getIcon(iconName) {
         const svgContent = this.#iconCache.get(iconName);
@@ -149,20 +149,20 @@ class ResourceManager {
             return null;
         }
 
-        // 创建一个包含SVG的span元素
+        // 建立一個包含SVG的span元素
         const iconContainer = document.createElement('span');
         iconContainer.className = 'svg-icon';
         iconContainer.innerHTML = svgContent;
 
-        // 获取SVG元素并添加样式
+        // 取得SVG元素並新增樣式
         const svgElement = iconContainer.querySelector('svg');
         if (svgElement) {
-            // 添加样式以确保SVG可以通过color属性控制颜色
+            // 新增樣式以確保SVG可以透過color屬性控制顏色
             svgElement.style.width = '100%';
             svgElement.style.height = '100%';
             svgElement.style.fill = 'currentColor';
 
-            // 移除可能存在的固定颜色属性
+            // 移除可能存在的固定顏色屬性
             svgElement.querySelectorAll('*').forEach(el => {
                 if (el.hasAttribute('fill') && el.getAttribute('fill') !== 'none') {
                     el.setAttribute('fill', 'currentColor');
@@ -176,10 +176,10 @@ class ResourceManager {
         return iconContainer;
     }
 
-    // ====================== 样式管理 ======================
+    // ====================== 樣式管理 ======================
 
     /**
-     * 加载所有样式表
+     * 載入所有樣式表
      * @private
      */
     static #loadStyles() {
@@ -196,10 +196,10 @@ class ResourceManager {
     }
 
     /**
-     * 加载单个样式表
+     * 載入單個樣式表
      */
     static #loadStyle(id, file) {
-        // 检查是否已存在
+        // 檢查是否已存在
         if (document.getElementById(id)) {
             return;
         }
@@ -215,52 +215,52 @@ class ResourceManager {
         };
 
         link.onerror = () => {
-            logger.error(`样式表加载失败 | ${id}`);
+            logger.error(`樣式表載入失敗 | ${id}`);
         };
 
         document.head.appendChild(link);
     }
 
-    // ====================== 标签数据管理 ======================
+    // ====================== 標籤資料管理 ======================
 
     /**
-     * 获取标签数据文件的URL
+     * 取得標籤資料檔案的URL
      */
     static getTagUrl() {
-        // 使用API路由获取标签数据
+        // 使用API路由取得標籤資料
         return APIService.getApiUrl('/config/tags');
     }
 
     /**
-     * 获取用户自定义标签数据文件的URL
+     * 取得使用者自訂標籤資料檔案的URL
      */
     static getUserTagUrl() {
-        // 使用API路由获取用户自定义标签数据
+        // 使用API路由取得使用者自訂標籤資料
         return APIService.getApiUrl('/config/tags_user');
     }
 
     /**
-     * 统计标签数据
+     * 統計標籤資料
      */
     static #getTagStats(data) {
         const stats = {
-            categories: 0,  // 所有分类数量（包括所有层级）
-            tags: 0        // 叶子节点数量（实际标签数）
+            categories: 0,  // 所有分類數量（包括所有層級）
+            tags: 0        // 葉子節點數量（實際標籤數）
         };
 
         /**
-         * 递归统计标签数据
+         * 遞迴統計標籤資料
          */
         const countRecursively = (obj) => {
-            // 遍历当前层级的所有键
+            // 遍歷目前層級的所有鍵
             for (const key in obj) {
                 const value = obj[key];
 
-                // 如果值是字符串，说明这是一个标签（叶子节点）
+                // 如果值是字串，說明這是一個標籤（葉子節點）
                 if (typeof value === 'string') {
                     stats.tags++;
                 }
-                // 如果值是对象，说明这是一个分类，需要继续递归
+                // 如果值是物件，說明這是一個分類，需要繼續遞迴
                 else if (typeof value === 'object' && value !== null) {
                     stats.categories++;
                     countRecursively(value);
@@ -268,21 +268,21 @@ class ResourceManager {
             }
         };
 
-        // 开始递归统计
+        // 開始遞迴統計
         countRecursively(data);
 
         return stats;
     }
 
     /**
-     * 刷新标签数据
+     * 重新整理標籤資料
      */
     static refreshTagData() {
         return new Promise((resolve, reject) => {
             const tagUrl = this.getTagUrl();
-            logger.debug("开始重新加载标签数据...");
+            logger.debug("開始重新載入標籤資料...");
 
-            fetch(tagUrl + '?t=' + new Date().getTime())  // 添加时间戳防止缓存
+            fetch(tagUrl + '?t=' + new Date().getTime())  // 新增時間戳防止快取
                 .then(response => {
                     if (!response.ok) {
                         throw new Error(`HTTP error! status: ${response.status}`);
@@ -290,32 +290,32 @@ class ResourceManager {
                     return response.json();
                 })
                 .then(data => {
-                    // 检查是否有错误信息
+                    // 檢查是否有錯誤資訊
                     if (data.error) {
-                        throw new Error(`API返回错误: ${data.error}`);
+                        throw new Error(`API返回錯誤: ${data.error}`);
                     }
 
                     this.#tagCache = data;
                     const stats = this.#getTagStats(data);
-                    logger.log(`标签数据刷新完成 | 分类数量: ${stats.categories} | 标签数量: ${stats.tags}`);
+                    logger.log(`標籤資料重新整理完成 | 分類數量: ${stats.categories} | 標籤數量: ${stats.tags}`);
                     resolve(data);
                 })
                 .catch(error => {
-                    logger.error(`标签数据刷新失败 | ${error.message}`);
+                    logger.error(`標籤資料重新整理失敗 | ${error.message}`);
                     reject(error);
                 });
         });
     }
 
     /**
-     * 刷新用户自定义标签数据
+     * 重新整理使用者自訂標籤資料
      */
     static refreshUserTagData() {
         return new Promise((resolve, reject) => {
             const userTagUrl = this.getUserTagUrl();
-            logger.debug("开始重新加载用户自定义标签数据...");
+            logger.debug("開始重新載入使用者自訂標籤資料...");
 
-            fetch(userTagUrl + '?t=' + new Date().getTime())  // 添加时间戳防止缓存
+            fetch(userTagUrl + '?t=' + new Date().getTime())  // 新增時間戳防止快取
                 .then(response => {
                     if (!response.ok) {
                         throw new Error(`HTTP error! status: ${response.status}`);
@@ -323,46 +323,46 @@ class ResourceManager {
                     return response.json();
                 })
                 .then(data => {
-                    // 检查是否有错误信息
+                    // 檢查是否有錯誤資訊
                     if (data.error) {
-                        throw new Error(`API返回错误: ${data.error}`);
+                        throw new Error(`API返回錯誤: ${data.error}`);
                     }
 
                     this.#userTagCache = data;
                     const stats = this.#getTagStats(data);
-                    logger.log(`用户标签数据刷新完成 | 分类数量: ${stats.categories} | 标签数量: ${stats.tags}`);
+                    logger.log(`使用者標籤資料重新整理完成 | 分類數量: ${stats.categories} | 標籤數量: ${stats.tags}`);
                     resolve(data);
                 })
                 .catch(error => {
-                    logger.error(`用户标签数据刷新失败 | ${error.message}`);
+                    logger.error(`使用者標籤資料重新整理失敗 | ${error.message}`);
                     reject(error);
                 });
         });
     }
 
     /**
-     * 加载标签数据
+     * 載入標籤資料
      */
     static #loadTagData() {
         return this.refreshTagData();
     }
 
     /**
-     * 加载用户自定义标签数据
+     * 載入使用者自訂標籤資料
      */
     static #loadUserTagData() {
         return this.refreshUserTagData();
     }
 
     /**
-     * 获取标签数据
+     * 取得標籤資料
      */
     static async getTagData(refresh = false) {
         if (refresh || !this.#tagCache) {
             try {
                 await this.refreshTagData();
             } catch (error) {
-                logger.error(`获取标签数据失败 | ${error.message}`);
+                logger.error(`取得標籤資料失敗 | ${error.message}`);
                 return {};
             }
         }
@@ -370,14 +370,14 @@ class ResourceManager {
     }
 
     /**
-     * 获取用户自定义标签数据
+     * 取得使用者自訂標籤資料
      */
     static async getUserTagData(refresh = false) {
         if (refresh || !this.#userTagCache) {
             try {
                 await this.refreshUserTagData();
             } catch (error) {
-                logger.error(`获取用户标签数据失败 | ${error.message}`);
+                logger.error(`取得使用者標籤資料失敗 | ${error.message}`);
                 return {};
             }
         }
@@ -385,7 +385,7 @@ class ResourceManager {
     }
 
     /**
-     * 获取标签统计数据
+     * 取得標籤統計資料
      */
     static async getTagStats() {
         const tagData = await this.getTagData();
@@ -393,10 +393,10 @@ class ResourceManager {
         return stats.tags;
     }
 
-    // ---CSV标签系统---
+    // ---CSV標籤系統---
 
     /**
-     * 获取CSV文件列表
+     * 取得CSV檔案列表
      */
     static async getTagFileList() {
         try {
@@ -405,16 +405,16 @@ class ResourceManager {
             if (result.success) {
                 return result.files || [];
             }
-            logger.error(`获取标签文件列表失败 | ${result.error}`);
+            logger.error(`取得標籤檔案列表失敗 | ${result.error}`);
             return [];
         } catch (error) {
-            logger.error(`获取标签文件列表失败 | ${error.message}`);
+            logger.error(`取得標籤檔案列表失敗 | ${error.message}`);
             return [];
         }
     }
 
     /**
-     * 获取用户选择的标签文件
+     * 取得使用者選擇的標籤檔案
      */
     static async getSelectedTagFile() {
         try {
@@ -425,13 +425,13 @@ class ResourceManager {
             }
             return '用户标签.csv';
         } catch (error) {
-            logger.error(`获取标签选择失败 | ${error.message}`);
+            logger.error(`取得標籤選擇失敗 | ${error.message}`);
             return '用户标签.csv';
         }
     }
 
     /**
-     * 保存用户选择的标签文件
+     * 儲存使用者選擇的標籤檔案
      */
     static async setSelectedTagFile(filename) {
         try {
@@ -443,15 +443,15 @@ class ResourceManager {
             const result = await response.json();
             return result.success;
         } catch (error) {
-            logger.error(`保存标签选择失败 | ${error.message}`);
+            logger.error(`儲存標籤選擇失敗 | ${error.message}`);
             return false;
         }
     }
 
     /**
-     * 加载CSV标签数据
-     * @param {string} filename - CSV文件名
-     * @param {boolean} forceReload - 是否强制重新加载(当前总是重新加载)
+     * 載入CSV標籤資料
+     * @param {string} filename - CSV檔名
+     * @param {boolean} forceReload - 是否強制重新載入(目前總是重新載入)
      */
     static async loadTagsCsv(filename, forceReload = false) {
         try {
@@ -460,19 +460,19 @@ class ResourceManager {
             if (result.success) {
                 this.#tagCache = result.data;
                 const stats = this.#getTagStats(result.data);
-                logger.log(`CSV标签加载完成 | 文件:${filename} | 分类:${stats.categories} | 标签:${stats.tags}`);
+                logger.log(`CSV標籤載入完成 | 檔案:${filename} | 分類:${stats.categories} | 標籤:${stats.tags}`);
                 return result.data;
             }
-            logger.error(`加载CSV标签失败 | ${result.error}`);
+            logger.error(`載入CSV標籤失敗 | ${result.error}`);
             return {};
         } catch (error) {
-            logger.error(`加载CSV标签失败 | ${error.message}`);
+            logger.error(`載入CSV標籤失敗 | ${error.message}`);
             return {};
         }
     }
 
     /**
-     * 保存CSV标签数据
+     * 儲存CSV標籤資料
      */
     static async saveTagsCsv(filename, data) {
         try {
@@ -483,19 +483,19 @@ class ResourceManager {
             });
             const result = await response.json();
             if (result.success) {
-                logger.log(`CSV标签保存成功 | 文件:${filename}`);
+                logger.log(`CSV標籤儲存成功 | 檔案:${filename}`);
                 return true;
             }
-            logger.error(`保存CSV标签失败 | ${result.error}`);
+            logger.error(`儲存CSV標籤失敗 | ${result.error}`);
             return false;
         } catch (error) {
-            logger.error(`保存CSV标签失败 | ${error.message}`);
+            logger.error(`儲存CSV標籤失敗 | ${error.message}`);
             return false;
         }
     }
 
     /**
-     * 获取收藏列表
+     * 取得收藏列表
      */
     static async getFavorites() {
         try {
@@ -506,13 +506,13 @@ class ResourceManager {
             }
             return [];
         } catch (error) {
-            logger.error(`获取收藏列表失败 | ${error.message}`);
+            logger.error(`取得收藏列表失敗 | ${error.message}`);
             return [];
         }
     }
 
     /**
-     * 添加收藏
+     * 新增收藏
      */
     static async addFavorite(tagValue, tagName = null, category = null) {
         try {
@@ -531,7 +531,7 @@ class ResourceManager {
             const result = await response.json();
             return result.success;
         } catch (error) {
-            logger.error(`添加收藏失败 | ${error.message}`);
+            logger.error(`新增收藏失敗 | ${error.message}`);
             return false;
         }
     }
@@ -553,29 +553,29 @@ class ResourceManager {
             const result = await response.json();
             return result.success;
         } catch (error) {
-            logger.error(`移除收藏失败 | ${error.message}`);
+            logger.error(`移除收藏失敗 | ${error.message}`);
             return false;
         }
     }
 
     /**
-     * 检查是否已初始化
+     * 檢查是否已初始化
      */
     static isInitialized() {
         return this.#initialized;
     }
 
 
-    // ====================== 资源清理 ======================
+    // ====================== 資源清理 ======================
 
     /**
-     * 清理所有资源
+     * 清理所有資源
      */
     static async cleanup() {
-        // 清理图标缓存
+        // 清理圖示快取
         this.#iconCache.clear();
 
-        // 移除样式表
+        // 移除樣式表
         this.#styleCache.forEach((style) => {
             if (style && style.parentNode) {
                 style.parentNode.removeChild(style);
@@ -583,25 +583,25 @@ class ResourceManager {
         });
         this.#styleCache.clear();
 
-        // 清理脚本缓存
+        // 清理指令碼快取
         this.#scriptCache.clear();
 
-        // 清理标签数据
+        // 清理標籤資料
         this.#tagCache = null;
         this.#userTagCache = null;
 
-        // 重置状态
+        // 重置狀態
         this.#initialized = false;
         this.#initializing = false;
 
-        // 重新初始化资源
+        // 重新初始化資源
         await this.init();
 
-        logger.log("资源管理器 | 资源已清理并重新初始化");
+        logger.log("資源管理器 | 資源已清理並重新初始化");
     }
 
     /**
-     * 保存用户自定义标签数据
+     * 儲存使用者自訂標籤資料
      */
     static async saveUserTags(data) {
         try {
@@ -612,20 +612,20 @@ class ResourceManager {
             });
             const result = await response.json();
             if (result.success) {
-                logger.log("用户标签数据保存成功");
-                this.#userTagCache = data; // 更新缓存
+                logger.log("使用者標籤資料儲存成功");
+                this.#userTagCache = data; // 更新快取
                 return true;
             }
-            logger.error(`保存用户标签数据失败 | ${result.error}`);
+            logger.error(`儲存使用者標籤資料失敗 | ${result.error}`);
             return false;
         } catch (error) {
-            logger.error(`保存用户标签数据失败 | ${error.message}`);
+            logger.error(`儲存使用者標籤資料失敗 | ${error.message}`);
             return false;
         }
     }
 
     /**
-     * 加载外部脚本
+     * 載入外部指令碼
      */
     static async loadScript(url) {
         try {
@@ -644,16 +644,16 @@ class ResourceManager {
 
             this.#scriptCache.set(url, promise);
             await promise;
-            logger.debug(`脚本加载成功 | URL:${url}`);
+            logger.debug(`指令碼載入成功 | URL:${url}`);
             return promise;
         } catch (error) {
-            logger.error(`脚本加载失败 | URL:${url} | 错误:${error.message}`);
+            logger.error(`指令碼載入失敗 | URL:${url} | 錯誤:${error.message}`);
             throw error;
         }
     }
 
     /**
-     * 获取 SortableJS 实例
+     * 取得 SortableJS 例項
      */
     static async getSortable() {
         try {
@@ -665,34 +665,34 @@ class ResourceManager {
             await this.loadScript(sortableUrl);
 
             if (!window.Sortable) {
-                throw new Error('Sortable.js 加载后，window.Sortable 未定义');
+                throw new Error('Sortable.js 載入後，window.Sortable 未定義');
             }
 
-            logger.debug('Sortable.js 加载成功');
+            logger.debug('Sortable.js 載入成功');
             return window.Sortable;
         } catch (error) {
-            logger.error(`Sortable.js 获取失败 | 错误:${error.message}`);
+            logger.error(`Sortable.js 取得失敗 | 錯誤:${error.message}`);
             throw error;
         }
     }
 
     /**
-     * 获取系统提示词配置文件的URL
+     * 取得系統提示詞設定檔的URL
      */
     static getSystemPromptsUrl() {
         return this.getResourceUrl('../config/system_prompts.json');
     }
 
     /**
-     * 加载系统提示词配置
+     * 載入系統提示詞設定
      */
     static async loadSystemPrompts(forceRefresh = true) {
         try {
             const url = this.getSystemPromptsUrl();
-            // 添加时间戳或随机参数以防止缓存
+            // 新增時間戳或隨機引數以防止快取
             const finalUrl = forceRefresh ? `${url}?t=${Date.now()}` : url;
 
-            logger.debug(`加载系统提示词配置 | URL: ${finalUrl}`);
+            logger.debug(`載入系統提示詞設定 | URL: ${finalUrl}`);
 
             const response = await fetch(finalUrl);
             if (!response.ok) {
@@ -700,18 +700,18 @@ class ResourceManager {
             }
 
             const data = await response.json();
-            logger.debug(`系统提示词配置加载成功`);
+            logger.debug(`系統提示詞設定載入成功`);
 
-            // 验证数据结构
+            // 驗證資料結構
             if (!data.vision_prompts) {
-                logger.warn(`系统提示词配置中缺少vision_prompts字段`);
+                logger.warn(`系統提示詞設定中缺少vision_prompts欄位`);
             } else {
-                logger.debug(`视觉提示词配置: ${Object.keys(data.vision_prompts).join(', ')}`);
+                logger.debug(`視覺提示詞設定: ${Object.keys(data.vision_prompts).join(', ')}`);
             }
 
             return data;
         } catch (error) {
-            logger.error(`系统提示词配置加载失败 | ${error.message}`);
+            logger.error(`系統提示詞設定載入失敗 | ${error.message}`);
             return null;
         }
     }

@@ -1,5 +1,5 @@
 """
-提示词内容提取预设节点 - V3 版本
+提示詞內容提取預設節點 - V3 版本
 """
 
 import hashlib
@@ -11,17 +11,17 @@ from .base.base_node import BaseNode
 
 class KontextPresetNode(BaseNode, io.ComfyNode):
     """
-    提示词内容提取预设节点（V3）
-    允许用户选择一个 KonText（上下文），读取其配置并格式化输出预设的系统提示词，
-    将选定的参数组（包含模型和温度）也输出，作为后续节点的强制输入参数。
+    提示詞內容提取預設節點（V3）
+    允許使用者選擇一個 KonText（上下文），讀取其設定並格式化輸出預設的系統提示詞，
+    將選定的引數組（包含模型和溫度）也輸出，作為後續節點的強制輸入引數。
     """
     
-    # 静态缓存
+    # 靜態快取
     _cached_config: Dict[str, Any] = {}
     
     @classmethod
     def _load_config(cls) -> Dict[str, Any]:
-        """按需获取配置，V3由于有类方法缓存机制，依然可以使用"""
+        """按需取得設定，V3由於有類方法快取機制，依然可以使用"""
         from ..config_manager import config_manager
         
         config = config_manager.get_system_prompts()
@@ -35,13 +35,13 @@ class KontextPresetNode(BaseNode, io.ComfyNode):
         config = cls._load_config()
         kontext_options = []
         
-        # 解析可用的 kontext 选项
+        # 解析可用的 kontext 選項
         if config and "kontexts" in config:
             for kontext in config["kontexts"]:
                 kontext_options.append(kontext["name"])
                 
         if not kontext_options:
-            kontext_options = ["默认提取预设"]
+            kontext_options = ["預設提取預設"]
             
         return io.Schema(
             node_id="KontextPresetNode",

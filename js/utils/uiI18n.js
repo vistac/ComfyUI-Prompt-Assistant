@@ -8,7 +8,7 @@ export const UI_LANGUAGE_STORAGE_KEY = "PromptAssistant.Settings.InterfaceLangua
 const SUPPORTED_LANGUAGES = new Set(["zh", "en", "zh-TW", "ja", "ko", "ar", "es", "fa", "fr", "pt-BR", "ru", "tr"]);
 
 export const LANGUAGE_OPTIONS = [
-    { text: "简体中文", value: "zh" },
+    { text: "簡體中文", value: "zh" },
     { text: "English", value: "en" },
     { text: "繁體中文", value: "zh-TW" },
     { text: "日本語", value: "ja" },

@@ -1,15 +1,15 @@
 """
-提示词翻译节点 - V3 版本
+提示詞翻譯節點 - V3 版本
 
-V3 迁移说明：
-    - 继承 LLMNodeBase（工具基类 Mixin）+ io.ComfyNode（V3 节点基类）
+V3 遷移說明：
+    - 繼承 LLMNodeBase（工具基類 Mixin）+ io.ComfyNode（V3 節點基類）
     - INPUT_TYPES → define_schema()，返回 io.Schema
     - IS_CHANGED → fingerprint_inputs()
     - def translate(self, ...) → @classmethod execute(cls, ...)
-    - 原辅助实例方法全部转换为 @classmethod
+    - 原輔助例項方法全部轉換為 @classmethod
     - 返回 io.NodeOutput(val) 代替 (val,)
-    - hidden unique_id 通过 cls.hidden.unique_id 访问
-    - 不再导出 NODE_CLASS_MAPPINGS，由顶层 __init__.py 的 ComfyExtension 统一注册
+    - hidden unique_id 透過 cls.hidden.unique_id 訪問
+    - 不再匯出 NODE_CLASS_MAPPINGS，由頂層 __init__.py 的 ComfyExtension 統一註冊
 """
 
 import hashlib
@@ -19,7 +19,6 @@ from comfy.model_management import InterruptProcessingException
 from comfy_api.latest import io
 
 from ..services.llm import LLMService
-from ..services.baidu import BaiduTranslateService
 from ..utils.common import (
     format_api_error, format_model_with_thinking, generate_request_id,
     log_prepare, log_error, TASK_TRANSLATE, SOURCE_NODE
@@ -30,16 +29,16 @@ from .base import LLMNodeBase
 
 class PromptTranslate(LLMNodeBase, io.ComfyNode):
     """
-    提示词翻译节点（V3）
-    自动识别输入语言并翻译成目标语言，支持多种翻译服务
+    提示詞翻譯節點（V3）
+    自動識別輸入語言並翻譯成目標語言，支援多種翻譯服務
     """
 
     @classmethod
     def define_schema(cls):
-        """定义节点 Schema（V3 替代 INPUT_TYPES + 类属性）"""
-        # ---动态获取翻译服务/模型列表（含硬编码的百度翻译）---
+        """定義節點 Schema（V3 替代 INPUT_TYPES + 類屬性）"""
+        # ---動態取得翻譯服務/模型列表---
         service_options = cls.get_translate_service_options()
-        default_service = service_options[0] if service_options else "百度翻译"
+        default_service = service_options[0] if service_options else ""
 
         return io.Schema(
             node_id="PromptTranslate",
@@ -66,7 +65,7 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
                     default=default_service,
                     tooltip="Select translation service and model",
                 ),
-                # Ollama 自动释放显存
+                # Ollama 自動釋放視訊記憶體
                 io.Boolean.Input(
                     "ollama_auto_unload",
                     default=True,
@@ -95,8 +94,8 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
         ollama_auto_unload=None, seed=None
     ):
         """
-        替代 V1 IS_CHANGED，只在输入内容真正变化时才触发重新执行
-        使用输入参数的哈希值作为判断依据
+        替代 V1 IS_CHANGED，只在輸入內容真正變化時才觸發重新執行
+        使用輸入引數的雜湊值作為判斷依據
         """
         text_hash = ""
         if source_text:
@@ -113,20 +112,20 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
 
     @classmethod
     def _contains_chinese(cls, text: str) -> bool:
-        """检查文本是否包含中文字符"""
+        """檢查文字是否包含中文字元"""
         if not text:
             return False
         return bool(re.search('[\u4e00-\u9fa5]', text))
 
     @classmethod
     def _detect_language(cls, text: str) -> str:
-        """自动检测文本语言"""
+        """自動檢測文字語言"""
         if not text:
             return "auto"
 
-        # 检查是否为纯英文（只包含 ASCII 可打印字符）
+        # 檢查是否為純英文（只包含 ASCII 可列印字元）
         is_pure_english = bool(re.fullmatch(r'[ -~]+', text))
-        # 检查是否包含中文字符
+        # 檢查是否包含中文字元
         contains_chinese = cls._contains_chinese(text)
 
         if contains_chinese:
@@ -137,31 +136,9 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
             return "auto"
 
     @classmethod
-    def _translate_with_baidu(cls, text, from_lang, to_lang, service_name, from_lang_name, to_lang_name, unique_id):
-        """使用百度翻译服务"""
-        # 创建请求 ID
-        request_id = generate_request_id("trans", "baidu", unique_id)
-
-        # 准备阶段日志
-        log_prepare(TASK_TRANSLATE, request_id, SOURCE_NODE, "百度翻译", None, None, {"方向": f"{from_lang_name}→{to_lang_name}", "长度": len(text)})
-
-        # 执行翻译（异步线程 + 可中断）
-        result = cls._run_llm_task(
-            BaiduTranslateService.translate,
-            service_name,
-            text=text,
-            from_lang=from_lang,
-            to_lang=to_lang,
-            request_id=request_id,
-            task_type=TASK_TRANSLATE,
-            source=SOURCE_NODE
-        )
-        return request_id, result
-
-    @classmethod
     def _translate_with_llm(cls, text, from_lang, to_lang, service_id, model_name, service, service_display_name, from_lang_name, to_lang_name, auto_unload, unique_id):
-        """使用 LLM 翻译服务"""
-        # ---构建 provider_config---
+        """使用 LLM 翻譯服務"""
+        # ---構建 provider_config---
         llm_models = service.get('llm_models', [])
         target_model = None
 
@@ -187,26 +164,26 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
             'top_p': target_model.get('top_p', 0.9),
         }
 
-        # Ollama 特殊处理：添加 auto_unload 配置
+        # Ollama 特殊處理：新增 auto_unload 設定
         if service.get('type') == 'ollama':
             provider_config['auto_unload'] = auto_unload
 
-        # 创建请求 ID
+        # 建立請求 ID
         request_id = generate_request_id("trans", "llm", unique_id)
 
-        # 检查是否关闭思维链
+        # 檢查是否關閉思維鏈
         model_full_name = provider_config.get('model')
         disable_thinking_enabled = service.get('disable_thinking', True)
         thinking_extra = build_thinking_suppression(service_id, model_full_name) if disable_thinking_enabled else None
         model_display = format_model_with_thinking(model_full_name, bool(thinking_extra))
 
-        # 获取服务显示名称
+        # 取得服務顯示名稱
         service_display_name = service.get('name', service_id)
 
-        # 准备阶段日志
-        log_prepare(TASK_TRANSLATE, request_id, SOURCE_NODE, service_display_name, model_display, None, {"方向": f"{from_lang_name}→{to_lang_name}", "长度": len(text)})
+        # 準備階段日誌
+        log_prepare(TASK_TRANSLATE, request_id, SOURCE_NODE, service_display_name, model_display, None, {"方向": f"{from_lang_name}→{to_lang_name}", "長度": len(text)})
 
-        # 检查 API 密钥和模型
+        # 檢查 API 金鑰和模型
         api_key = provider_config.get('api_key', '')
         model = provider_config.get('model', '')
 
@@ -215,7 +192,7 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
         if cls._service_requires_api_key(service) and not api_key:
             return request_id, {"success": False, "error": f"Please configure API key and model for {service_display_name}"}
 
-        # 执行翻译（异步线程 + 可中断）
+        # 執行翻譯（非同步執行緒 + 可中斷）
         result = cls._run_llm_task(
             LLMService.translate,
             service_id,
@@ -234,82 +211,75 @@ class PromptTranslate(LLMNodeBase, io.ComfyNode):
     @classmethod
     def execute(cls, source_text, target_language, translate_service, ollama_auto_unload, seed=None):
         """
-        翻译文本函数（V3 classmethod 版本）
-        通过 cls.hidden.unique_id 访问节点唯一 ID
+        翻譯文字函式（V3 classmethod 版本）
+        透過 cls.hidden.unique_id 訪問節點唯一 ID
         """
-        # 从 cls.hidden 获取节点唯一 ID
+        # 從 cls.hidden 取得節點唯一 ID
         unique_id = cls.hidden.unique_id
         request_id = None
 
         try:
-            # 检查输入
+            # 檢查輸入
             if not source_text or not source_text.strip():
                 return io.NodeOutput("")
 
-            # 自动检测源语言
+            # 自動檢測源語言
             detected_lang = cls._detect_language(source_text)
             to_lang = "en" if target_language == "English" else "zh"
 
-            # 智能跳过翻译逻辑
+            # 智慧跳過翻譯邏輯
             skip_translation = False
             if to_lang == 'en' and detected_lang == 'en':
                 from ..utils.common import _ANSI_CLEAR_EOL
-                print(f"\r{_ANSI_CLEAR_EOL}{cls.REQUEST_PREFIX} 检测到英文输入，目标为英文，无需翻译", flush=True)
+                print(f"\r{_ANSI_CLEAR_EOL}{cls.REQUEST_PREFIX} 檢測到英文輸入，目標為英文，無需翻譯", flush=True)
                 skip_translation = True
             elif to_lang == 'zh' and detected_lang == 'zh':
                 from ..utils.common import _ANSI_CLEAR_EOL
-                print(f"\r{_ANSI_CLEAR_EOL}{cls.REQUEST_PREFIX} 检测到中文输入，目标为中文，无需翻译", flush=True)
+                print(f"\r{_ANSI_CLEAR_EOL}{cls.REQUEST_PREFIX} 檢測到中文輸入，目標為中文，無需翻譯", flush=True)
                 skip_translation = True
 
             if skip_translation:
                 return io.NodeOutput(source_text)
 
-            # 映射语言名称
+            # 對映語言名稱
             lang_map = {'zh': '中文', 'en': '英文', 'auto': '原文'}
             from_lang_name = lang_map.get(detected_lang, detected_lang)
             to_lang_name = lang_map.get(to_lang, to_lang)
 
-            # ---解析服务/模型字符串---
+            # ---解析服務/模型字串---
             service_id, model_name = cls.parse_service_model(translate_service)
             if not service_id:
                 raise ValueError(f"Invalid service selection: {translate_service}")
 
-            # ---百度翻译特殊处理---
-            if service_id == 'baidu':
-                request_id, result = cls._translate_with_baidu(
-                    source_text, detected_lang, to_lang,
-                    translate_service, from_lang_name, to_lang_name, unique_id
-                )
-            else:
-                # ---LLM 翻译：获取服务配置---
-                from ..config_manager import config_manager
-                service = config_manager.get_service(service_id)
-                if not service:
-                    raise ValueError(f"Service config not found: {translate_service}")
+            # ---LLM 翻譯：取得服務設定---
+            from ..config_manager import config_manager
+            service = config_manager.get_service(service_id)
+            if not service:
+                raise ValueError(f"Service config not found: {translate_service}")
 
-                request_id, result = cls._translate_with_llm(
-                    source_text, detected_lang, to_lang,
-                    service_id, model_name, service,
-                    translate_service, from_lang_name, to_lang_name,
-                    ollama_auto_unload, unique_id
-                )
+            request_id, result = cls._translate_with_llm(
+                source_text, detected_lang, to_lang,
+                service_id, model_name, service,
+                translate_service, from_lang_name, to_lang_name,
+                ollama_auto_unload, unique_id
+            )
 
             if result and result.get('success'):
                 translated_text = result.get('data', {}).get('translated', '').strip()
                 if not translated_text:
                     error_msg = 'API returned empty result'
                     raise RuntimeError(f"❌Translation failed: {error_msg}")
-                # 结果阶段日志由服务层统一输出，节点层不再重复打印
+                # 結果階段日誌由服務層統一輸出，節點層不再重複列印
                 return io.NodeOutput(translated_text)
             else:
                 error_msg = result.get('error', 'Unknown error') if result else 'No result returned'
-                if error_msg == "任务被中断":
+                if error_msg == "任務被中斷":
                     raise InterruptProcessingException()
                 log_error(TASK_TRANSLATE, request_id, error_msg)
                 raise RuntimeError(f"Translation failed: {error_msg}")
 
         except InterruptProcessingException:
-            # 不打印日志，由基类统一打印
+            # 不列印日誌，由基類統一列印
             raise
         except Exception as e:
             error_msg = format_api_error(e, translate_service)

@@ -5,7 +5,7 @@ from . import server
 
 from comfy_api.latest import io, ComfyExtension
 
-# 导入所有重构后的 V3 节点
+# 匯入所有重構後的 V3 節點
 from .node.translate_node import PromptTranslate
 from .node.image_caption_node import ImageCaptionNode
 from .node.kontext_preset_node import KontextPresetNode
@@ -16,7 +16,7 @@ WEB_DIRECTORY = "./js"
 
 def get_version():
     """
-    从pyproject.toml文件中读取版本号
+    從pyproject.toml檔案中讀取版本號
     """
     try:
         toml_path = os.path.join(os.path.dirname(__file__), "pyproject.toml")
@@ -25,14 +25,14 @@ def get_version():
             version_match = re.search(r'version\s*=\s*"([^"]+)"', content)
             if version_match:
                 return version_match.group(1)
-            raise ValueError("未在pyproject.toml中找到版本号")
+            raise ValueError("未在pyproject.toml中找到版本號")
     except Exception as e:
-        print(f"读取版本号失败: {str(e)}")
+        print(f"讀取版本號失敗: {str(e)}")
         raise
 
 def inject_version_to_frontend():
     """
-    将版本号注入到前端全局变量
+    將版本號注入到前端全域性變數
     """
     js_code = f"""
 window.PromptAssistant_Version = "{VERSION}";
@@ -46,26 +46,26 @@ window.PromptAssistant_Version = "{VERSION}";
     with open(version_file, "w", encoding='utf-8') as f:
         f.write(js_code)
 
-# 初始化版本号
+# 初始化版本號
 VERSION = get_version()
 
-# 执行初始化操作
+# 執行初始化操作
 inject_version_to_frontend()
 
-# 禁用httpx的详细日志，避免打断单行动态显示
+# 停用httpx的詳細日誌，避免打斷單行動態顯示
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-# 打印初始化信息
-print(f"✨提示词小助手 V{VERSION} 已启动")
+# 列印初始化資訊
+print(f"✨提示詞小助手 V{VERSION} 已啟動")
 
 # =========================================================================
-# ComfyUI V3 API 扩展注册机制
+# ComfyUI V3 API 擴充套件序號產生器制
 # =========================================================================
 
 class PromptAssistantExtension(ComfyExtension):
     """
-    Prompt Assistant 组件的扩展类
-    通过 get_node_list 方法向系统注册所有 V3 节点
+    Prompt Assistant 元件的擴充套件類
+    透過 get_node_list 方法向系統註冊所有 V3 節點
     """
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
         return [
@@ -78,7 +78,7 @@ class PromptAssistantExtension(ComfyExtension):
 
 async def comfy_entrypoint() -> PromptAssistantExtension:
     """
-    V3 模块的入口函数，由 ComfyUI 启动时自动调用
-    替代了旧的 NODE_CLASS_MAPPINGS 和 NODE_DISPLAY_NAME_MAPPINGS
+    V3 模組的入口函式，由 ComfyUI 啟動時自動呼叫
+    替代了舊的 NODE_CLASS_MAPPINGS 和 NODE_DISPLAY_NAME_MAPPINGS
     """
     return PromptAssistantExtension()

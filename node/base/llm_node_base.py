@@ -1,9 +1,9 @@
 """
-LLM 节点基类
-为 LLM 类节点（扩写、翻译等）提供专用基础能力
+LLM 節點基類
+為 LLM 類節點（擴寫、翻譯等）提供專用基礎能力
 
-V3 迁移说明：
-    所有原实例方法（self）均已转换为类方法（cls），以适配 V3 execute 必须为 @classmethod 的要求。
+V3 遷移說明：
+    所有原例項方法（self）均已轉換為類方法（cls），以適配 V3 execute 必須為 @classmethod 的要求。
 """
 
 import asyncio
@@ -15,24 +15,24 @@ from ...utils.common import format_api_error
 
 class LLMNodeBase(BaseNode):
     """
-    LLM 节点基类（V3 Mixin 版本）
+    LLM 節點基類（V3 Mixin 版本）
 
-    提供 LLM 节点专用功能：
-    - LLM Provider 配置获取
-    - LLM 相关的通用逻辑
-    - 动态服务/模型列表生成
+    提供 LLM 節點專用功能：
+    - LLM Provider 設定取得
+    - LLM 相關的通用邏輯
+    - 動態服務/模型列表生成
     """
 
     @staticmethod
     def get_llm_service_options():
         """
-        获取所有可用的 LLM 服务/模型选项列表
+        取得所有可用的 LLM 服務/模型選項列表
 
-        返回格式: ["百度翻译", "智谱/glm-4-flash", "Ollama/qwen3:14b", ...]
-        百度翻译服务无模型概念，仅显示服务名；其他服务显示为"服务名/模型名"格式
+        返回格式: ["智譜/glm-4-flash", "Ollama/qwen3:14b", ...]
+        所有服務顯示為"服務名/模型名"格式
 
         返回：
-            List[str]: 服务/模型选项列表
+            List[str]: 服務/模型選項列表
         """
         from ...config_manager import config_manager
 
@@ -41,97 +41,49 @@ class LLMNodeBase(BaseNode):
 
         for service in services:
             service_name = service.get('name', '')
-            service_type = service.get('type', '')
 
-            # 百度翻译特殊处理：仅显示服务名
-            if service_type == 'baidu':
-                options.append(service_name)
-                continue
-
-            # 其他服务：遍历 llm_models
+            # 遍歷 llm_models
             llm_models = service.get('llm_models', [])
             for model in llm_models:
                 model_name = model.get('name', '')
                 if model_name:
-                    # 格式: "服务名/模型名"
+                    # 格式: "服務名/模型名"
                     options.append(f"{service_name}/{model_name}")
 
-        # 如果没有任何选项，返回默认值避免 ComfyUI 报错
+        # 如果沒有任何選項，返回預設值避免 ComfyUI 報錯
         if not options:
-            options = ["智谱"]
+            options = ["智譜"]
 
         return options
 
     @staticmethod
     def get_translate_service_options():
-        """
-        获取翻译服务专用的服务/模型选项列表
-
-        与 get_llm_service_options 的区别：
-        - 硬编码添加"百度翻译"选项（百度翻译使用独立配置，不在 model_services 中）
-        - 专门用于翻译节点和翻译按钮
-
-        返回格式: ["百度翻译", "智谱/glm-4-flash", "Ollama/qwen3:14b", ...]
-
-        返回：
-            List[str]: 服务/模型选项列表（包含百度翻译）
-        """
-        from ...config_manager import config_manager
-
-        options = []
-
-        # ---硬编码添加百度翻译---
-        # 百度翻译使用独立的 baidu_translate 配置，不在 model_services 列表中
-        config_manager.load_config().get('baidu_translate', {})
-        # 即使没有配置 app_id，也要显示百度选项
-        options.append("百度翻译")
-
-        # ---动态获取其他 LLM 服务---
-        services = config_manager.get_all_services()
-
-        for service in services:
-            service_name = service.get('name', '')
-
-            # 遍历 llm_models
-            llm_models = service.get('llm_models', [])
-            for model in llm_models:
-                model_name = model.get('name', '')
-                if model_name:
-                    # 格式: "服务名/模型名"
-                    options.append(f"{service_name}/{model_name}")
-
-        return options
+        """翻譯節點使用與 LLM 節點相同的服務/模型清單。"""
+        return LLMNodeBase.get_llm_service_options()
 
     @staticmethod
     def parse_service_model(service_model_str: str):
         """
-        解析"服务名/模型名"格式的字符串
+        解析"服務名/模型名"格式的字串
 
-        特殊处理：
-        - "百度翻译": 返回 ('baidu', None) - 百度翻译使用独立配置
-
-        参数：
-            service_model_str: 服务/模型字符串，例如 "智谱/glm-4-flash" 或 "百度翻译"
+        引數：
+            service_model_str: 服務/模型字串，例如 "智譜/glm-4-flash"
 
         返回：
             Tuple[str, Optional[str]]: (service_id, model_name)
-            - service_id: 服务 ID（如 'zhipu', 'baidu'）
-            - model_name: 模型名称，如果没有则为 None
+            - service_id: 服務 ID（如 'zhipu', 'ollama'）
+            - model_name: 模型名稱，如果沒有則為 None
         """
         from ...config_manager import config_manager
 
-        # 分割字符串
+        # 分割字串
         if '/' in service_model_str:
             service_name, model_name = service_model_str.split('/', 1)
         else:
             service_name = service_model_str
             model_name = None
 
-        # ---特殊处理：百度翻译---
-        if service_name in ['百度翻译', '百度', 'baidu']:
-            return 'baidu', None
-
-        # 查找对应的 service_id
+        # 查詢對應的 service_id
         services = config_manager.get_all_services()
         for service in services:
             if service.get('name') == service_name:
@@ -147,14 +99,14 @@ class LLMNodeBase(BaseNode):
         provider: str
     ) -> Optional[Dict[str, Any]]:
         """
-        获取指定 LLM Provider 的配置
+        取得指定 LLM Provider 的設定
 
-        参数：
-            config_manager: 配置管理器实例
-            provider: Provider 标识符（如 'zhipu', 'ollama' 等）
+        引數：
+            config_manager: 設定管理器例項
+            provider: Provider 識別符號（如 'zhipu', 'ollama' 等）
 
         返回：
-            Provider 配置字典，如果未找到则返回 None
+            Provider 設定字典，如果未找到則返回 None
         """
         llm_config = config_manager.get_llm_config()
 
@@ -172,51 +124,51 @@ class LLMNodeBase(BaseNode):
         **kwargs
     ) -> Dict[str, Any]:
         """
-        执行 LLM 任务（扩写/翻译）的统一方法
+        執行 LLM 任務（擴寫/翻譯）的統一方法
 
-        封装了：
-        1. 异步任务的线程执行
-        2. 中断异常的捕获和处理
-        3. API 异常的格式化
+        封裝了：
+        1. 非同步任務的執行緒執行
+        2. 中斷異常的捕獲和處理
+        3. API 異常的格式化
 
-        参数：
-            llm_service_func: LLMService 的异步方法
-            provider: Provider 名称（用于错误格式化）
-            *args, **kwargs: 传递给 llm_service_func 的参数
+        引數：
+            llm_service_func: LLMService 的非同步方法
+            provider: Provider 名稱（用於錯誤格式化）
+            *args, **kwargs: 傳遞給 llm_service_func 的引數
 
         返回：
-            {"success": bool, "data": dict, "error": str} 格式的结果
+            {"success": bool, "data": dict, "error": str} 格式的結果
         """
         def thread_task(result_container, cancel_event):
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
-                # 将 cancel_event 传递给服务函数
+                # 將 cancel_event 傳遞給服務函式
                 kwargs['cancel_event'] = cancel_event
                 result = loop.run_until_complete(llm_service_func(*args, **kwargs))
                 result_container['result'] = result
             except (asyncio.CancelledError, KeyboardInterrupt):
-                print(f"{cls.LOG_PREFIX} 异步任务被取消")
-                result_container['result'] = {"success": False, "error": "任务被中断"}
+                print(f"{cls.LOG_PREFIX} 非同步任務被取消")
+                result_container['result'] = {"success": False, "error": "任務被中斷"}
             except Exception as e:
-                # 捕获其他异常，格式化错误信息
+                # 捕獲其他異常，格式化錯誤資訊
                 error_message = format_api_error(e, provider)
                 result_container['result'] = {"success": False, "error": error_message}
             finally:
-                # 清理所有未完成的任务，消除 "Task was destroyed but it is pending" 警告
+                # 清理所有未完成的任務，消除 "Task was destroyed but it is pending" 警告
                 try:
                     pending = asyncio.all_tasks(loop)
                     if pending:
                         for task in pending:
                             task.cancel()
-                        # 等待任务取消完成，忽略取消错误
+                        # 等待任務取消完成，忽略取消錯誤
                         loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
                 except Exception:
                     pass
                 finally:
                     loop.close()
 
-        # 创建取消事件
+        # 建立取消事件
         import threading
         cancel_event = threading.Event()
 

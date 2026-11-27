@@ -1,18 +1,18 @@
 """
-图像反推（图片反推提示词）节点 - V3 版本
+影像反推（圖片反推提示詞）節點 - V3 版本
 
-V3 迁移说明：
-    - 继承 VLMNodeBase + io.ComfyNode
+V3 遷移說明：
+    - 繼承 VLMNodeBase + io.ComfyNode
     - INPUT_TYPES → define_schema()
     - IS_CHANGED → fingerprint_inputs()
     - def analyze_image(self, ...) → @classmethod execute(cls, ...)
 
-功能说明：
-    - 支持单张图像输入
-    - 支持 IMAGE batch 输入：逐帧独立调用 VLM，输出合并文本 + 字符串列表
-    - 两个输出端口：
-        · caption_text  (STRING)      - 所有帧结果用 "\\n---\\n" 合并的完整文本
-        · caption_list  (STRING List) - 每帧独立结果的字符串列表（is_output_list=True）
+功能說明：
+    - 支援單張影像輸入
+    - 支援 IMAGE batch 輸入：逐幀獨立呼叫 VLM，輸出合併文字 + 字串列表
+    - 兩個輸出埠：
+        · caption_text  (STRING)      - 所有幀結果用 "\\n---\\n" 合併的完整文字
+        · caption_list  (STRING List) - 每幀獨立結果的字串列表（is_output_list=True）
 """
 
 from comfy.model_management import InterruptProcessingException
@@ -28,15 +28,15 @@ from .base import VLMNodeBase
 
 
 class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
-    """图像反推节点（V3），支持单张/批量图像输入，输出合并文本与字符串列表"""
+    """影像反推節點（V3），支援單張/批次影像輸入，輸出合併文字與字串列表"""
 
     @classmethod
     def define_schema(cls):
-        # 动态获取服务列表
+        # 動態取得服務列表
         service_options = cls.get_vlm_service_options()
-        default_service = service_options[0] if service_options else "智谱"
+        default_service = service_options[0] if service_options else "智譜"
 
-        # 获取模板
+        # 取得模板
         from ..config_manager import config_manager
         system_prompts = config_manager.get_system_prompts()
 
@@ -58,12 +58,12 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
             id_to_display_name[key] = display_name
             prompt_template_options.append(display_name)
 
-        default_template_name = prompt_template_options[0] if prompt_template_options else "反推-自然语言"
+        default_template_name = prompt_template_options[0] if prompt_template_options else "反推-自然語言"
         if active_vision_id and active_vision_id in id_to_display_name:
             default_template_name = id_to_display_name[active_vision_id]
 
         if not prompt_template_options:
-            prompt_template_options = ["反推-自然语言"]
+            prompt_template_options = ["反推-自然語言"]
 
         return io.Schema(
             node_id="ImageCaptionNode",
@@ -123,9 +123,9 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                 ),
             ],
             outputs=[
-                # 合并文本（单张直接输出；batch 时用 "\n---\n" 拼接）
+                # 合併文字（單張直接輸出；batch 時用 "\n---\n" 拼接）
                 io.String.Output("caption_text"),
-                # 每帧独立结果列表（单张时为单元素列表）
+                # 每幀獨立結果列表（單張時為單元素列表）
                 io.String.Output("caption_list", is_output_list=True),
             ],
             hidden=[io.Hidden.unique_id],
@@ -159,7 +159,7 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
         ))
 
     # -------------------------------------------------------------------------
-    # 内部辅助：分析单张图像
+    # 內部輔助：分析單張影像
     # -------------------------------------------------------------------------
 
     @classmethod
@@ -175,20 +175,20 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
         frame_index=None
     ) -> str:
         """
-        对单张图像调用 VLM 进行分析，返回文本结果。
+        對單張影像呼叫 VLM 進行分析，返回文字結果。
 
-        参数：
-            image_data    : base64 编码的图像 data URL
-            prompt_to_send: 拼接好的提示词（system + user_prompt）
-            rule_name     : 当前规则名称（用于日志）
-            service_id    : 服务 ID
-            service       : 服务配置字典
-            provider_config: API 调用参数字典
-            request_id    : 本次请求 ID
-            frame_index   : batch 模式下当前帧序号（None 表示单张模式）
+        引數：
+            image_data    : base64 編碼的影像 data URL
+            prompt_to_send: 拼接好的提示詞（system + user_prompt）
+            rule_name     : 目前規則名稱（用於日誌）
+            service_id    : 服務 ID
+            service       : 服務設定字典
+            provider_config: API 呼叫引數字典
+            request_id    : 本次請求 ID
+            frame_index   : batch 模式下目前幀序號（None 表示單張模式）
 
         返回：
-            分析结果文本字符串
+            分析結果文字字串
         """
         frame_label = f" [Frame {frame_index + 1}]" if frame_index is not None else ""
         model_full_name = provider_config.get('model')
@@ -218,7 +218,7 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
 
         if result and result.get('success'):
             data = result.get('data', {})
-            # V3 重构后返回键名为 description，兼容旧版 caption
+            # V3 重構後返回鍵名為 description，相容舊版 caption
             caption_text = data.get('description', data.get('caption', '')).strip()
             if not caption_text:
                 error_msg = 'API returned empty result'
@@ -230,13 +230,13 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                 result.get('error', 'Unknown error') if result
                 else 'No result returned'
             )
-            if error_msg == "任务被中断":
+            if error_msg == "任務被中斷":
                 raise InterruptProcessingException()
             log_error(TASK_IMAGE_CAPTION, request_id, error_msg, source=SOURCE_NODE)
             raise RuntimeError(f"Analysis failed: {error_msg}")
 
     # -------------------------------------------------------------------------
-    # execute（V3 主执行方法）
+    # execute（V3 主執行方法）
     # -------------------------------------------------------------------------
 
     @classmethod
@@ -253,7 +253,7 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                 raise ValueError("No image provided. Please connect an image to the 'image' input.")
 
             # ------------------------------------------------------------------
-            # 1. 构建提示词
+            # 1. 構建提示詞
             # ------------------------------------------------------------------
             rule_name = "Custom Rule" if (custom_rule and custom_rule_content) else rule
             system_message = None
@@ -279,7 +279,7 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                         break
 
                 if not template_found or not system_message or not system_message.get('content'):
-                    system_message = {"role": "system", "content": "请详细描述这张图片的内容"}
+                    system_message = {"role": "system", "content": "請詳細描述這張圖片的內容"}
                     rule_name = "Default Rule"
 
             system_text = (
@@ -290,7 +290,7 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
             prompt_to_send = f"{system_text}\n\n{user_prompt}".strip() if user_prompt else system_text
 
             # ------------------------------------------------------------------
-            # 2. 解析服务与模型
+            # 2. 解析服務與模型
             # ------------------------------------------------------------------
             service_id, model_name = cls.parse_service_model(vlm_service)
             if not service_id:
@@ -331,24 +331,24 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                 raise ValueError(f"Please configure API key and model for {vlm_service}")
 
             # ------------------------------------------------------------------
-            # 3. 分析图像：支持 batch（逐帧独立调用）
+            # 3. 分析影像：支援 batch（逐幀獨立呼叫）
             # ------------------------------------------------------------------
             request_id = generate_request_id("vlm", None, unique_id)
 
-            # 检查是否为多帧 batch [N, H, W, C] 且 N > 1
+            # 檢查是否為多幀 batch [N, H, W, C] 且 N > 1
             if len(image.shape) == 4 and image.shape[0] > 1:
-                # Batch 模式：逐帧独立调用 VLM
+                # Batch 模式：逐幀獨立呼叫 VLM
                 batch_size = image.shape[0]
                 results: list[str] = []
 
                 for i in range(batch_size):
-                    single_frame = image[i:i + 1]  # 保持 4D 形状 [1, H, W, C]
+                    single_frame = image[i:i + 1]  # 保持 4D 形狀 [1, H, W, C]
                     image_data = cls._image_to_base64(single_frame)
                     frame_provider_config = provider_config
                     if service.get('type') == 'ollama':
                         frame_provider_config = provider_config.copy()
                         frame_provider_config['auto_unload'] = bool(ollama_auto_unload) and i == batch_size - 1
-                    # 为每帧生成独立的 request_id，便于日志追踪
+                    # 為每幀生成獨立的 request_id，便於日誌追蹤
                     frame_request_id = generate_request_id("vlm", None, f"{unique_id}_f{i}")
                     description = cls._analyze_single_image(
                         image_data=image_data,
@@ -362,12 +362,12 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                     )
                     results.append(description)
 
-                # 合并文本（与旧版保持一致）
+                # 合併文字（與舊版保持一致）
                 combined_text = "\n---\n".join(results)
                 return io.NodeOutput(combined_text, results)
 
             else:
-                # 单张模式
+                # 單張模式
                 image_data = cls._image_to_base64(image)
                 description = cls._analyze_single_image(
                     image_data=image_data,
@@ -379,7 +379,7 @@ class ImageCaptionNode(VLMNodeBase, io.ComfyNode):
                     request_id=request_id,
                     frame_index=None
                 )
-                # 单张时 caption_list 为单元素列表
+                # 單張時 caption_list 為單元素列表
                 return io.NodeOutput(description, [description])
 
         except InterruptProcessingException:

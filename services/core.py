@@ -1,6 +1,6 @@
 """
-核心基础设施模块
-提供HTTP客户端池管理
+核心基礎設施模組
+提供HTTP客戶端池管理
 """
 
 import httpx
@@ -11,17 +11,17 @@ import re
 
 class HTTPClientPool:
     """
-    HTTP客户端池
-    管理持久化的 httpx.AsyncClient，支持连接复用
+    HTTP客戶端池
+    管理持久化的 httpx.AsyncClient，支援連線複用
     """
     _clients: Dict[Tuple[Any, ...], httpx.AsyncClient] = {}
-    _loop_id: Optional[int] = None  # 记录创建客户端时的事件循环ID
+    _loop_id: Optional[int] = None  # 記錄建立客戶端時的事件迴圈ID
     
     @classmethod
     def _check_loop_change(cls) -> bool:
         """
-        检测事件循环是否发生变化
-        返回: True = 循环已变化，需要清理旧客户端
+        檢測事件迴圈是否發生變化
+        返回: True = 迴圈已變化，需要清理舊客戶端
         """
         try:
             import asyncio
@@ -33,15 +33,15 @@ class HTTPClientPool:
                 return False
             
             if cls._loop_id != current_loop_id:
-                # 事件循环已变化，清理所有旧客户端
+                # 事件迴圈已變化，清理所有舊客戶端
                 cls._loop_id = current_loop_id
-                # 不能 await close，直接丢弃引用（让 GC 处理）
+                # 不能 await close，直接丟棄引用（讓 GC 處理）
                 cls._clients.clear()
                 return True
             
             return False
         except RuntimeError:
-            # 没有运行中的事件循环，保守处理
+            # 沒有執行中的事件迴圈，保守處理
             return False
     
     @classmethod
@@ -55,19 +55,19 @@ class HTTPClientPool:
         **kwargs
     ) -> httpx.AsyncClient:
         """
-        获取或创建HTTP客户端（支持连接复用）
+        取得或建立HTTP客戶端（支援連線複用）
         
-        参数:
-            provider: 服务商标识（用于日志）
-            base_url: API基础URL，作为缓存的Key
-            timeout: 超时时间（秒）
-            proxy: 代理设置
-            verify_ssl: 是否验证SSL证书
+        引數:
+            provider: 服務商標識（用於日誌）
+            base_url: API基礎URL，作為快取的Key
+            timeout: 超時時間（秒）
+            proxy: 代理設定
+            verify_ssl: 是否驗證SSL證書
         """
-        # 检测事件循环变化，必要时清理旧客户端
+        # 檢測事件迴圈變化，必要時清理舊客戶端
         cls._check_loop_change()
         
-        # 智能判定是否为本地地址
+        # 智慧判定是否為本地地址
         is_local = False
         if base_url:
             is_local = any(host in str(base_url) for host in ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'])
@@ -87,16 +87,16 @@ class HTTPClientPool:
             if not client.is_closed:
                 return client
             
-        # 创建新客户端
+        # 建立新客戶端
         client_kwargs = {
             'timeout': httpx.Timeout(timeout, connect=10.0, read=timeout, write=60.0),
             'verify': verify_ssl,
             'follow_redirects': True,
             'http2': False,
-            # 关键修复：根据目标地址智能控制系统代理配置
-            # 避免 HTTP_PROXY/HTTPS_PROXY 拦截本地请求，同时允许外部请求（如xflow, openai）使用代理
+            # 關鍵修復：根據目標地址智慧控制系統代理設定
+            # 避免 HTTP_PROXY/HTTPS_PROXY 攔截本地請求，同時允許外部請求（如xflow, openai）使用代理
             'trust_env': trust_env,
-            # 设置连接池保持连接
+            # 設定連線池保持連線
             'limits': httpx.Limits(max_keepalive_connections=10, max_connections=20, keepalive_expiry=60.0)
         }        
         if proxy:
@@ -112,7 +112,7 @@ class HTTPClientPool:
     
     @classmethod
     async def close_all(cls):
-        """关闭所有已创建的客户端，彻底释放资源"""
+        """關閉所有已建立的客戶端，徹底釋放資源"""
         for key in list(cls._clients.keys()):
             client = cls._clients.pop(key)
             try:
@@ -121,44 +121,44 @@ class HTTPClientPool:
                 pass
 
 
-# Logger 类已移除，请直接从 ..utils.common 导入 log_prepare, log_complete, log_error 等函数使用。
+# Logger 類已移除，請直接從 ..utils.common 匯入 log_prepare, log_complete, log_error 等函式使用。
 
 
 
 class BaseAPIService:
     """
-    API服务抽象基类
-    所有服务（LLM, VLM, Baidu）的基础
+    API服務抽象基類
+    所有服務（LLM, VLM, Baidu）的基礎
     """
     
     def __init__(self, http_client_pool: HTTPClientPool = None):
         """
-        初始化基类
+        初始化基類
         
-        参数:
-            http_client_pool: HTTP客户端池（可选，默认使用全局池）
+        引數:
+            http_client_pool: HTTP客戶端池（可選，預設使用全域性池）
         """
         self.http_client_pool = http_client_pool or HTTPClientPool
     
     def get_config(self) -> Dict[str, Any]:
         """
-        获取服务配置（子类必须实现）
+        取得服務設定（子類必須實現）
         
         返回:
-            Dict: 配置字典
+            Dict: 設定字典
         """
-        raise NotImplementedError("子类必须实现 get_config 方法")
+        raise NotImplementedError("子類必須實現 get_config 方法")
     
     async def handle_error(self, error: Exception, provider: str) -> Dict[str, Any]:
         """
-        统一错误处理
+        統一錯誤處理
         
-        参数:
-            error: 异常对象
-            provider: 服务商标识
+        引數:
+            error: 異常物件
+            provider: 服務商標識
         
         返回:
-            Dict: 错误响应
+            Dict: 錯誤響應
         """
         from ..utils.common import format_api_error
         error_message = format_api_error(error, provider)

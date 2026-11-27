@@ -1,9 +1,9 @@
 """
-VLM 节点基类
-为 VLM 类节点（图像反推、视频反推等）提供专用基础能力
+VLM 節點基類
+為 VLM 類節點（影像反推、影片反推等）提供專用基礎能力
 
-V3 迁移说明：
-    所有原实例方法（self）均已转换为类方法（cls），以适配 V3 execute 必须为 @classmethod 的要求。
+V3 遷移說明：
+    所有原例項方法（self）均已轉換為類方法（cls），以適配 V3 execute 必須為 @classmethod 的要求。
 """
 
 import asyncio
@@ -20,26 +20,26 @@ from ...utils.common import format_api_error
 
 class VLMNodeBase(BaseNode):
     """
-    VLM 节点基类（V3 Mixin 版本）
+    VLM 節點基類（V3 Mixin 版本）
 
-    提供 VLM 节点专用功能：
-    - VLM Provider 配置获取
-    - 图像处理工具方法
-    - 图像哈希计算
-    - 统一的异步任务执行与中断处理
-    - 动态服务/模型列表生成
+    提供 VLM 節點專用功能：
+    - VLM Provider 設定取得
+    - 影像處理工具方法
+    - 影像雜湊計算
+    - 統一的非同步任務執行與中斷處理
+    - 動態服務/模型列表生成
     """
 
     @staticmethod
     def get_vlm_service_options():
         """
-        获取所有可用的 VLM 服务/模型选项列表
+        取得所有可用的 VLM 服務/模型選項列表
 
-        返回格式: ["智谱/glm-4v-flash", "Ollama/llava:Q6_K", ...]
-        所有服务显示为"服务名/模型名"格式
+        返回格式: ["智譜/glm-4v-flash", "Ollama/llava:Q6_K", ...]
+        所有服務顯示為"服務名/模型名"格式
 
         返回：
-            List[str]: 服务/模型选项列表
+            List[str]: 服務/模型選項列表
         """
         from ...config_manager import config_manager
 
@@ -48,49 +48,44 @@ class VLMNodeBase(BaseNode):
 
         for service in services:
             service_name = service.get('name', '')
-            service_type = service.get('type', '')
 
-            # 百度翻译没有 vlm_models，跳过
-            if service_type == 'baidu':
-                continue
-
-            # 遍历 vlm_models
+            # 遍歷 vlm_models
             vlm_models = service.get('vlm_models', [])
             for model in vlm_models:
                 model_name = model.get('name', '')
                 if model_name:
-                    # 格式: "服务名/模型名"
+                    # 格式: "服務名/模型名"
                     options.append(f"{service_name}/{model_name}")
 
-        # 如果没有任何选项，返回默认值避免 ComfyUI 报错
+        # 如果沒有任何選項，返回預設值避免 ComfyUI 報錯
         if not options:
-            options = ["智谱"]
+            options = ["智譜"]
 
         return options
 
     @staticmethod
     def parse_service_model(service_model_str: str):
         """
-        解析"服务名/模型名"格式的字符串
+        解析"服務名/模型名"格式的字串
 
-        参数：
-            service_model_str: 服务/模型字符串，例如 "智谱/glm-4v-flash"
+        引數：
+            service_model_str: 服務/模型字串，例如 "智譜/glm-4v-flash"
 
         返回：
             Tuple[str, Optional[str]]: (service_id, model_name)
-            - service_id: 服务 ID（如 'zhipu', 'ollama'）
-            - model_name: 模型名称，如果没有则为 None
+            - service_id: 服務 ID（如 'zhipu', 'ollama'）
+            - model_name: 模型名稱，如果沒有則為 None
         """
         from ...config_manager import config_manager
 
-        # 分割字符串
+        # 分割字串
         if '/' in service_model_str:
             service_name, model_name = service_model_str.split('/', 1)
         else:
             service_name = service_model_str
             model_name = None
 
-        # 查找对应的 service_id
+        # 查詢對應的 service_id
         services = config_manager.get_all_services()
         for service in services:
             if service.get('name') == service_name:
@@ -106,14 +101,14 @@ class VLMNodeBase(BaseNode):
         provider: str
     ) -> Optional[Dict[str, Any]]:
         """
-        获取指定 VLM Provider 的配置
+        取得指定 VLM Provider 的設定
 
-        参数：
-            config_manager: 配置管理器实例
-            provider: Provider 标识符（如 'zhipu', 'ollama' 等）
+        引數：
+            config_manager: 設定管理器例項
+            provider: Provider 識別符號（如 'zhipu', 'ollama' 等）
 
         返回：
-            Provider 配置字典，如果未找到则返回 None
+            Provider 設定字典，如果未找到則返回 None
         """
         vision_config = config_manager.get_vision_config()
 
@@ -125,27 +120,27 @@ class VLMNodeBase(BaseNode):
     @classmethod
     def _image_to_base64(cls, image_tensor: torch.Tensor, quality: int = 95) -> str:
         """
-        将图像 tensor 转换为 base64 编码
+        將影像 tensor 轉換為 base64 編碼
 
-        参数：
-            image_tensor: 图像 tensor
-            quality: JPEG 压缩质量（1-100）
+        引數：
+            image_tensor: 影像 tensor
+            quality: JPEG 壓縮品質（1-100）
 
         返回：
-            base64 编码的 data URL
+            base64 編碼的 data URL
         """
         return tensor_to_base64(image_tensor, quality)
 
     @classmethod
     def _compute_image_hash(cls, image_tensor: Optional[torch.Tensor]) -> str:
         """
-        计算图像 tensor 的哈希值（用于 fingerprint_inputs）
+        計算影像 tensor 的雜湊值（用於 fingerprint_inputs）
 
-        参数：
-            image_tensor: 图像 tensor 或 None
+        引數：
+            image_tensor: 影像 tensor 或 None
 
         返回：
-            MD5 哈希值的十六进制字符串
+            MD5 雜湊值的十六進位制字串
         """
         return compute_image_hash(image_tensor)
 
@@ -158,20 +153,20 @@ class VLMNodeBase(BaseNode):
         **kwargs
     ) -> Dict[str, Any]:
         """
-        在独立线程中运行异步任务，并处理中断
+        在獨立執行緒中執行非同步任務，並處理中斷
 
-        这个方法封装了：
-        1. 异步事件循环的创建和清理
-        2. 中断异常的捕获和处理
-        3. 普通异常的格式化
+        這個方法封裝了：
+        1. 非同步事件迴圈的建立和清理
+        2. 中斷異常的捕獲和處理
+        3. 普通異常的格式化
 
-        参数：
-            async_func: 异步函数（coroutine function）
-            provider: Provider 名称（用于错误格式化）
-            *args, **kwargs: 传递给 async_func 的参数
+        引數：
+            async_func: 非同步函式（coroutine function）
+            provider: Provider 名稱（用於錯誤格式化）
+            *args, **kwargs: 傳遞給 async_func 的引數
 
         返回：
-            {"success": bool, "data": dict, "error": str} 格式的结果
+            {"success": bool, "data": dict, "error": str} 格式的結果
         """
         result_container = {}
 
@@ -179,25 +174,25 @@ class VLMNodeBase(BaseNode):
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
-                # 执行异步任务
+                # 執行非同步任務
                 result = loop.run_until_complete(async_func(*args, **kwargs))
                 result_container['result'] = result
             except (asyncio.CancelledError, KeyboardInterrupt):
-                # 捕获中断异常，不格式化错误
-                print(f"{cls.LOG_PREFIX} 检测到异步任务被取消")
-                result_container['result'] = {"success": False, "error": "任务被中断"}
+                # 捕獲中斷異常，不格式化錯誤
+                print(f"{cls.LOG_PREFIX} 檢測到非同步任務被取消")
+                result_container['result'] = {"success": False, "error": "任務被中斷"}
             except Exception as e:
-                # 捕获其他异常，格式化错误信息
+                # 捕獲其他異常，格式化錯誤資訊
                 error_message = format_api_error(e, provider)
                 result_container['result'] = {"success": False, "error": error_message}
             finally:
                 loop.close()
 
-        # 使用基类的线程中断检测方法
+        # 使用基類的執行緒中斷檢測方法
         cls._run_thread_with_interrupt(
             thread_target,
             (),
-            task_name="异步任务"
+            task_name="非同步任務"
         )
 
     @classmethod
@@ -209,56 +204,56 @@ class VLMNodeBase(BaseNode):
         **kwargs
     ) -> Dict[str, Any]:
         """
-        执行视觉任务（图像/视频分析）的统一方法
+        執行視覺任務（影像/影片分析）的統一方法
 
-        封装了：
-        1. 异步任务的线程执行
-        2. 中断异常的捕获和处理
-        3. API 异常的格式化
+        封裝了：
+        1. 非同步任務的執行緒執行
+        2. 中斷異常的捕獲和處理
+        3. API 異常的格式化
 
-        参数：
-            vision_service_func: VisionService 的异步方法（如 analyze_image, analyze_images）
-            provider: Provider 名称（用于错误格式化，如 "zhipu"）
-            *args, **kwargs: 传递给 vision_service_func 的参数
+        引數：
+            vision_service_func: VisionService 的非同步方法（如 analyze_image, analyze_images）
+            provider: Provider 名稱（用於錯誤格式化，如 "zhipu"）
+            *args, **kwargs: 傳遞給 vision_service_func 的引數
 
         返回：
-            {"success": bool, "data": dict, "error": str} 格式的结果
+            {"success": bool, "data": dict, "error": str} 格式的結果
 
-        异常：
-            InterruptProcessingException: 当检测到用户中断时
+        異常：
+            InterruptProcessingException: 當檢測到使用者中斷時
         """
         def thread_task(result_container, cancel_event):
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
-                # 将 cancel_event 传递给服务函数
+                # 將 cancel_event 傳遞給服務函式
                 kwargs['cancel_event'] = cancel_event
                 result = loop.run_until_complete(vision_service_func(*args, **kwargs))
                 result_container['result'] = result
             except (asyncio.CancelledError, KeyboardInterrupt):
-                # 捕获中断异常，不格式化错误
-                print(f"{cls.LOG_PREFIX} 检测到异步任务被取消")
-                result_container['result'] = {"success": False, "error": "任务被中断"}
+                # 捕獲中斷異常，不格式化錯誤
+                print(f"{cls.LOG_PREFIX} 檢測到非同步任務被取消")
+                result_container['result'] = {"success": False, "error": "任務被中斷"}
             except Exception as e:
-                # 捕获其他异常，格式化错误信息
+                # 捕獲其他異常，格式化錯誤資訊
                 error_message = format_api_error(e, provider)
                 result_container['result'] = {"success": False, "error": error_message}
             finally:
-                # 清理所有未完成的任务，消除 "Task was destroyed but it is pending" 警告
+                # 清理所有未完成的任務，消除 "Task was destroyed but it is pending" 警告
                 try:
                     pending = asyncio.all_tasks(loop)
                     if pending:
                         for task in pending:
                             task.cancel()
-                        # 等待任务取消完成，忽略取消错误
+                        # 等待任務取消完成，忽略取消錯誤
                         loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
                 except Exception:
                     pass
                 finally:
                     loop.close()
 
-        # 创建取消事件
+        # 建立取消事件
         cancel_event = threading.Event()
 
-        # 使用基类的中断检测执行
+        # 使用基類的中斷檢測執行
         return cls._execute_with_interrupt(thread_task, (), cancel_event)

@@ -602,7 +602,8 @@
 
 /* 隐藏辅助可访问性选择器 - 限定在插件作用域内 */
 .pa-settings-root .p-hidden-accessible,
-.prompt-assistant-container .p-hidden-accessible {
+.prompt-assistant-container .p-hidden-accessible,
+[data-setting-id^="PromptAssistant.Service."] .p-hidden-accessible {
     position: absolute !important;
     width: 1px !important;
     height: 1px !important;
@@ -613,6 +614,24 @@
     border: 0 !important;
     padding: 0 !important;
     margin: -1px !important;
+}
+
+/* 服務設定列：label 與 Provider / Model 同一行 */
+[data-setting-id^="PromptAssistant.Service."] > div {
+    align-items: center;
+}
+[data-setting-id^="PromptAssistant.Service."] > div > div:first-child {
+    flex: 0 1 auto;
+}
+[data-setting-id^="PromptAssistant.Service."] > div > div:last-child {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    min-width: 0;
+}
+.pa-service-pair {
+    display: flex;
+    gap: 8px;
+    align-items: center;
 }
 
 /* 面板内容滚动容器（独立样式） */
@@ -829,11 +848,6 @@
 /* ===================================================
    3. API 配置管理器专属样式
    =================================================== */
-
-/* ---标签页容器--- */
-.api-config-tabs {
-    width: 100%;
-}
 
 /* ---标签页头部--- */
 .tab-header {
@@ -1958,14 +1972,6 @@
     border-radius: 4px;
     color: var(--p-inputtext-color);
     flex-grow: 1;
-}
-
-/* API配置表单样式 */
-.api-config-form {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
 }
 
 /* 刷新按钮样式 */
@@ -3183,34 +3189,6 @@ body.column-resizing * {
 .pa-multi-listbox-actions {
     display: flex;
     gap: 8px;
-}
-
-/* ===================================================
-   6. API 配置管理器 - 底部警告信息
-   =================================================== */
-
-/* API 管理器主窗口 - 设置最小高度以适应内容 */
-.settings-modal.api-config-dialog-v2 {
-    min-height: 760px;
-}
-
-/* 调整通知区域位置到最底部 */
-.api-config-dialog-v2 .p-dialog-notice {
-    order: 10;
-    padding: 0;
-    margin-top: auto;
-    width: 100%;
-}
-
-/* 警告信息样式 */
-.api-config-warning {
-    font-size: 12px;
-    color: color-mix(in srgb, var(--p-text-muted-color), transparent 50%);
-    padding: 10px 20px;
-    line-height: 1.6;
-    text-align: center;
-    border-top: 1px solid var(--p-divider-color);
-    /* background: var(--p-dialog-background); */
 }
 
 /* ===================================================

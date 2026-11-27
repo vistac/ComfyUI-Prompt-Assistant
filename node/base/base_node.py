@@ -1,9 +1,9 @@
 """
-节点抽象基类
-提供所有节点的通用基础能力，包括线程管理、中断检测、Provider 配置等
+節點抽象基類
+提供所有節點的通用基礎能力，包括執行緒管理、中斷檢測、Provider 設定等
 
-V3 迁移说明：
-    所有原实例方法（self）均已转换为类方法（cls），以适配 V3 execute 必须为 @classmethod 的要求。
+V3 遷移說明：
+    所有原例項方法（self）均已轉換為類方法（cls），以適配 V3 execute 必須為 @classmethod 的要求。
 """
 
 import asyncio
@@ -18,17 +18,17 @@ from ...utils.common import PREFIX as LOG_PREFIX, REQUEST_PREFIX, PROCESS_PREFIX
 
 class BaseNode:
     """
-    所有节点的抽象基类（V3 Mixin 版本）
+    所有節點的抽象基類（V3 Mixin 版本）
 
     提供通用功能：
-    - 线程执行与中断管理
-    - Provider 配置覆盖
-    - 规则模板获取
+    - 執行緒執行與中斷管理
+    - Provider 設定覆蓋
+    - 規則模板取得
 
-    V3 注意：所有方法均为 @classmethod，可在 V3 的 execute(cls, ...) 中直接以 cls.method() 调用。
+    V3 注意：所有方法均為 @classmethod，可在 V3 的 execute(cls, ...) 中直接以 cls.method() 呼叫。
     """
 
-    # 子类可根据需要覆盖这些常量
+    # 子類可根據需要覆蓋這些常量
     LOG_PREFIX = LOG_PREFIX
     REQUEST_PREFIX = REQUEST_PREFIX
     PROCESS_PREFIX = PROCESS_PREFIX
@@ -38,35 +38,35 @@ class BaseNode:
         cls,
         target_func: Callable,
         args: Tuple,
-        task_name: str = "任务"
+        task_name: str = "任務"
     ) -> Dict[str, Any]:
         """
-        在独立线程中运行任务，并支持中断检测
+        在獨立執行緒中執行任務，並支援中斷檢測
 
-        参数：
-            target_func: 要在线程中执行的函数
-            args: 传递给函数的参数元组
-            task_name: 任务名称（已废弃，保留参数以兼容旧代码）
+        引數：
+            target_func: 要線上程中執行的函式
+            args: 傳遞給函式的引數元組
+            task_name: 任務名稱（已廢棄，保留引數以相容舊程式碼）
 
         返回：
-            result_container 中的 'result' 字段内容
+            result_container 中的 'result' 欄位內容
 
-        异常：
-            InterruptProcessingException: 当检测到用户中断时
+        異常：
+            InterruptProcessingException: 當檢測到使用者中斷時
         """
         result_container = {}
 
-        # 启动线程
+        # 啟動執行緒
         thread = threading.Thread(target=target_func, args=args)
         thread.start()
 
-        # 等待完成，同时检查中断
+        # 等待完成，同時檢查中斷
         while thread.is_alive():
             try:
                 import nodes
                 nodes.before_node_execution()
             except Exception:
-                # 检测到中断，立即抛出异常
+                # 檢測到中斷，立即丟擲異常
                 raise InterruptProcessingException()
             time.sleep(0.1)
 
@@ -81,21 +81,21 @@ class BaseNode:
         **kwargs
     ) -> None:
         """
-        在独立线程中运行异步任务的辅助方法
+        在獨立執行緒中執行非同步任務的輔助方法
 
-        这个方法会：
-        1. 创建新的事件循环
-        2. 运行异步函数
-        3. 将结果存入 result_container
-        4. 正确处理中断异常
+        這個方法會：
+        1. 建立新的事件迴圈
+        2. 執行非同步函式
+        3. 將結果存入 result_container
+        4. 正確處理中斷異常
 
-        参数：
-            async_func: 异步函数
-            result_container: 结果容器字典
-            *args, **kwargs: 传递给 async_func 的参数
+        引數：
+            async_func: 非同步函式
+            result_container: 結果容器字典
+            *args, **kwargs: 傳遞給 async_func 的引數
 
-        结果：
-            result_container['result'] = 函数返回值或错误信息
+        結果：
+            result_container['result'] = 函式返回值或錯誤資訊
         """
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -103,11 +103,11 @@ class BaseNode:
             result = loop.run_until_complete(async_func(*args, **kwargs))
             result_container['result'] = result
         except (asyncio.CancelledError, KeyboardInterrupt):
-            # 捕获中断异常，不格式化错误
-            print(f"{cls.LOG_PREFIX} 检测到异步任务被取消")
-            result_container['result'] = {"success": False, "error": "任务被中断"}
+            # 捕獲中斷異常，不格式化錯誤
+            print(f"{cls.LOG_PREFIX} 檢測到非同步任務被取消")
+            result_container['result'] = {"success": False, "error": "任務被中斷"}
         except Exception as e:
-            # 捕获其他异常，让子类处理格式化
+            # 捕獲其他異常，讓子類處理格式化
             result_container['result'] = {"success": False, "error": str(e)}
         finally:
             loop.close()
@@ -120,22 +120,22 @@ class BaseNode:
         cancel_event: Optional[Any] = None
     ) -> Any:
         """
-        执行带中断检测的线程任务（通用封装）
+        執行帶中斷檢測的執行緒任務（通用封裝）
 
-        参数：
-            thread_func: 线程中执行的函数（通常是包含异步逻辑的函数）
-            thread_args: 传递给 thread_func 的参数
-            cancel_event: 可选的取消事件，用于通知异步任务中断
+        引數：
+            thread_func: 執行緒中執行的函式（通常是包含非同步邏輯的函式）
+            thread_args: 傳遞給 thread_func 的引數
+            cancel_event: 可選的取消事件，用於通知非同步任務中斷
 
         返回：
-            result_container['result'] 的内容
+            result_container['result'] 的內容
 
-        异常：
-            InterruptProcessingException: 当检测到用户中断时
+        異常：
+            InterruptProcessingException: 當檢測到使用者中斷時
         """
         result_container = {}
 
-        # 如果提供了 cancel_event，将其传递给 thread_func
+        # 如果提供了 cancel_event，將其傳遞給 thread_func
         if cancel_event is not None:
             thread = threading.Thread(
                 target=thread_func,
@@ -148,15 +148,15 @@ class BaseNode:
             )
         thread.start()
 
-        # 等待完成，同时检查中断
+        # 等待完成，同時檢查中斷
         while thread.is_alive():
             is_interrupted = False
             try:
                 import nodes
                 nodes.before_node_execution()
 
-                # 双重检查：额外检查 PromptServer 的全局中断状态
-                # 某些情况下 nodes.before_node_execution() 可能不会抛出异常
+                # 雙重檢查：額外檢查 PromptServer 的全域性中斷狀態
+                # 某些情況下 nodes.before_node_execution() 可能不會丟擲異常
                 from server import PromptServer
                 if (hasattr(PromptServer.instance, 'execution_interrupted')
                         and PromptServer.instance.execution_interrupted):
@@ -165,7 +165,7 @@ class BaseNode:
                 is_interrupted = True
 
             if is_interrupted:
-                # 检测到中断，设置取消事件（如果提供）
+                # 檢測到中斷，設定取消事件（如果提供）
                 if cancel_event is not None:
                     try:
                         cancel_event.set()
@@ -183,14 +183,14 @@ class BaseNode:
         auto_unload: bool
     ) -> Dict[str, Any]:
         """
-        覆盖 Ollama 配置中的 auto_unload 参数
+        覆蓋 Ollama 設定中的 auto_unload 引數
 
-        参数：
-            provider_config: 原始 Provider 配置
-            auto_unload: 节点级别的自动释放设置
+        引數：
+            provider_config: 原始 Provider 設定
+            auto_unload: 節點等級的自動釋放設定
 
         返回：
-            新的配置字典（不修改原始配置）
+            新的設定字典（不修改原始設定）
         """
         config_copy = provider_config.copy()
         config_copy['auto_unload'] = auto_unload
@@ -230,46 +230,46 @@ class BaseNode:
         default_content: str
     ) -> Tuple[str, str]:
         """
-        获取提示词模板内容
+        取得提示詞模板內容
 
-        参数：
-            template_name: 模板名称
-            prompt_type: 模板类型（'expand_prompts', 'vision_prompts' 等）
-            use_temp_rule: 是否使用临时规则
-            temp_rule_content: 临时规则内容
-            default_content: 默认提示词内容
+        引數：
+            template_name: 模板名稱
+            prompt_type: 模板型別（'expand_prompts', 'vision_prompts' 等）
+            use_temp_rule: 是否使用臨時規則
+            temp_rule_content: 臨時規則內容
+            default_content: 預設提示詞內容
 
         返回：
-            (prompt_content, rule_name) 元组
+            (prompt_content, rule_name) 元組
         """
-        # 使用临时规则
+        # 使用臨時規則
         if use_temp_rule and temp_rule_content:
-            return temp_rule_content, "临时规则"
+            return temp_rule_content, "臨時規則"
 
-        # 从配置获取模板
+        # 從設定取得模板
         from ...config_manager import config_manager
         system_prompts = config_manager.get_system_prompts()
 
         if not system_prompts:
-            return default_content, "默认规则"
+            return default_content, "預設規則"
 
         prompts = system_prompts.get(prompt_type, {})
         if not prompts:
-            return default_content, "默认规则"
+            return default_content, "預設規則"
 
-        # 按显示名称匹配
+        # 按顯示名稱匹配
         for key, value in prompts.items():
             if value.get('name') == template_name:
                 content = value.get('content', '')
                 if content:
                     return content, template_name
 
-        # 按键名匹配
+        # 按鍵名匹配
         for key, value in prompts.items():
             if key == template_name:
                 content = value.get('content', '')
                 if content:
                     return content, template_name
 
-        # 未找到，使用默认
-        return default_content, "默认规则"
+        # 未找到，使用預設
+        return default_content, "預設規則"

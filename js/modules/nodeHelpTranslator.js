@@ -1,6 +1,6 @@
 /**
- * 节点帮助文档翻译模块 (Node Help Translator)
- * 独立模块，用于检测 ComfyUI 侧边栏的节点文档翻译功能
+ * 節點說明文件翻譯模組 (Node Help Translator)
+ * 獨立模組，用於檢測 ComfyUI 側邊欄的節點文件翻譯功能
  */
 
 import { APIService } from "../services/api.js";
@@ -21,23 +21,23 @@ class NodeHelpTranslator {
             bilingualSwitch: null
         };
 
-        // 服务列表缓存（用于菜单构建）
+        // 服務列表快取（用於選單構建）
         this._servicesCache = null;
         this._servicesCacheTime = 0;
-        // 当前翻译服务配置缓存（用于菜单选中状态显示）
+        // 目前翻譯服務設定快取（用於選單選取狀態顯示）
         this._currentTranslateConfig = null;
 
-        // 监听全局服务变更事件，确保实时同步
+        // 監聽全域性服務變更事件，確保實時同步
         window.addEventListener('pa-service-changed', () => {
-            logger.debug("[NodeHelpTranslator] 收到全局服务变更通知，正在同步配置...");
+            logger.debug("[NodeHelpTranslator] 收到全域性服務變更通知，正在同步設定...");
             this._getTranslateConfig();
         });
     }
 
-    // ---翻译服务配置管理（使用全局配置）---
+    // ---翻譯服務設定管理（使用全域性設定）---
 
     /**
-     * 获取当前全局翻译服务配置
+     * 取得目前全域性翻譯服務設定
      * @returns {Promise<{ serviceId: string, modelName: string } | null>}
      */
     async _getTranslateConfig() {
@@ -52,13 +52,13 @@ class NodeHelpTranslator {
                 };
             }
         } catch (e) {
-            logger.warn(`[NodeHelpTranslator] 获取翻译配置失败: ${e.message}`);
+            logger.warn(`[NodeHelpTranslator] 取得翻譯設定失敗: ${e.message}`);
         }
         return null;
     }
 
     /**
-     * 设置全局翻译服务配置
+     * 設定全域性翻譯服務設定
      * @param {string} serviceId
      * @param {string} modelName
      * @returns {Promise<boolean>}
@@ -77,22 +77,22 @@ class NodeHelpTranslator {
             if (response.ok) {
                 const result = await response.json();
                 if (result.success) {
-                    logger.log(`[NodeHelpTranslator] 已更新全局翻译服务: ${serviceId} - ${modelName}`);
+                    logger.log(`[NodeHelpTranslator] 已更新全域性翻譯服務: ${serviceId} - ${modelName}`);
                     return true;
                 }
             }
         } catch (e) {
-            logger.warn(`[NodeHelpTranslator] 更新翻译服务失败: ${e.message}`);
+            logger.warn(`[NodeHelpTranslator] 更新翻譯服務失敗: ${e.message}`);
         }
         return false;
     }
 
     /**
-     * 获取可用的服务列表（带缓存）
+     * 取得可用的服務列表（帶快取）
      */
     async _getAvailableServices() {
         const now = Date.now();
-        // 缓存5分钟
+        // 快取5分鐘
         if (this._servicesCache && (now - this._servicesCacheTime) < 300000) {
             return this._servicesCache;
         }
@@ -102,34 +102,34 @@ class NodeHelpTranslator {
             if (response.ok) {
                 const data = await response.json();
                 if (data.success && data.services) {
-                    // 保存所有服务列表（百度等翻译服务可能没有 llm_models）
+                    // 儲存所有服務列表
                     this._servicesCache = data.services;
                     this._servicesCacheTime = now;
                     return this._servicesCache;
                 }
             }
         } catch (e) {
-            logger.warn(`[NodeHelpTranslator] 获取服务列表失败: ${e.message}`);
+            logger.warn(`[NodeHelpTranslator] 取得服務列表失敗: ${e.message}`);
         }
         return [];
     }
 
 
     initialize() {
-        // 检查功能开关
+        // 檢查功能開關
         if (typeof window !== 'undefined' && window.FEATURES && !window.FEATURES.nodeHelpTranslator) {
-            logger.log("[NodeHelpTranslator] 功能已禁用,跳过初始化");
+            logger.log("[NodeHelpTranslator] 功能已停用,跳過初始化");
             return;
         }
 
         if (this.isObserving) return;
 
-        logger.log("[NodeHelpTranslator] 初始化监听器");
+        logger.log("[NodeHelpTranslator] 初始化監聽器");
 
         this.observer = new MutationObserver((mutations) => {
             let shouldCheck = false;
             for (const mutation of mutations) {
-                // 有节点增减 或 属性变更(aria-selected)
+                // 有節點增減 或 屬性變更(aria-selected)
                 if (mutation.type === 'childList' ||
                     (mutation.type === 'attributes' && mutation.attributeName === 'aria-selected')) {
                     shouldCheck = true;
@@ -182,7 +182,7 @@ class NodeHelpTranslator {
                 from { transform: rotate(0deg); }
                 to { transform: rotate(360deg); }
             }
-            /* ---流式输出容器样式--- */
+            /* ---流式輸出容器樣式--- */
             .pa-help-streaming-container {
                 position: absolute;
                 bottom: 0;
@@ -250,12 +250,12 @@ class NodeHelpTranslator {
     }
 
     _handleDomChange() {
-        // 该方法已被 observer 直接调用 _checkAndInject 取代，保留空函数以防其他地方引用
+        // 該方法已被 observer 直接呼叫 _checkAndInject 取代，保留空函式以防其他地方引用
         this._checkAndInject();
     }
 
     _checkAndInject() {
-        // 检查功能开关
+        // 檢查功能開關
         if (typeof window !== 'undefined' && window.FEATURES && !window.FEATURES.nodeHelpTranslator) {
             return;
         }
@@ -265,20 +265,20 @@ class NodeHelpTranslator {
             const v3Panel = document.querySelector('[data-testid="properties-panel"]');
 
             if (!v3Panel) {
-                // 如果找不到 V3 面板，直接清理所有可能的按钮并返回 (不再支持左侧边栏)
+                // 如果找不到 V3 面板，直接清理所有可能的按鈕並返回 (不再支援左側邊欄)
                 this._clearAllButtons();
                 return;
             }
 
-            // --- V3 逻辑 ---
+            // --- V3 邏輯 ---
             const allTabs = Array.from(v3Panel.querySelectorAll('button[role="tab"]'));
             const activeTab = allTabs.find(t => t.getAttribute('aria-selected') === 'true');
             const activeTabText = activeTab ? activeTab.textContent.trim().toLowerCase() : '';
 
-            // 简化识别关键字：只要包含 info 或 信息 即可
-            const isInfoActive = activeTabText.includes('info') || activeTabText.includes('信息');
+            // 簡化識別關鍵字：只要包含 info 或 資訊 即可
+            const isInfoActive = activeTabText.includes('info') || activeTabText.includes('資訊');
 
-            // 重要：必须在当前面板内寻找帮助内容
+            // 重要：必須在目前面板內尋找幫助內容
             const helpContent = v3Panel.querySelector('.node-help-content');
 
             if (!isInfoActive || !helpContent) {
@@ -286,19 +286,19 @@ class NodeHelpTranslator {
                 return;
             }
 
-            // 处理注入
+            // 處理注入
             this._processInjection(v3Panel, helpContent);
         }, 250);
     }
 
     /**
-     * 统一的清理函数
+     * 統一的清理函式
      */
     _clearAllButtons() {
         const strayBtns = document.querySelectorAll('.pa-help-translate-btn-container:not(.pa-fade-out)');
         if (strayBtns.length > 0) {
             strayBtns.forEach(el => {
-                // 清理 tooltip（防止残留）
+                // 清理 tooltip（防止殘留）
                 const mainBtn = el.querySelector('.pa-translate-btn');
                 if (mainBtn && mainBtn._paTooltip) {
                     mainBtn._paTooltip.destroy();
@@ -307,7 +307,7 @@ class NodeHelpTranslator {
 
                 el.classList.add('pa-fade-out');
                 el.addEventListener('animationend', () => el.remove(), { once: true });
-                // 安全兜底：如果动画没触发也强制移除
+                // 安全兜底：如果動畫沒觸發也強制移除
                 setTimeout(() => {
                     if (el.parentNode) el.remove();
                 }, 300);
@@ -316,15 +316,15 @@ class NodeHelpTranslator {
     }
 
     /**
-     * 核心处理逻辑：仅支持 V3 环境
+     * 核心處理邏輯：僅支援 V3 環境
      */
     _processInjection(v3Panel, helpContent) {
         if (!v3Panel) return;
 
-        // 预加载服务列表（用于菜单显示）
+        // 預載入服務列表（用於選單顯示）
         this._getAvailableServices();
 
-        // 查找 header (注入按钮的位置)
+        // 查詢 header (注入按鈕的位置)
         let header = v3Panel.querySelector('section .flex.gap-2');
 
         if (header) {
@@ -334,12 +334,12 @@ class NodeHelpTranslator {
             const existingBtnContainer = header.querySelector('.pa-help-translate-btn-container');
 
             if (!existingBtnContainer) {
-                // 所有 Info 内容都显示翻译按钮
+                // 所有 Info 內容都顯示翻譯按鈕
                 this._injectTranslateButton(header, currentNodeName, helpContent);
             } else {
                 const btn = existingBtnContainer.querySelector('button');
                 if (btn && btn.dataset.nodeName !== currentNodeName) {
-                    logger.log(`[NodeHelpTranslator] 检测到节点切换: ${btn.dataset.nodeName} -> ${currentNodeName}，重置按钮状态`);
+                    logger.log(`[NodeHelpTranslator] 檢測到節點切換: ${btn.dataset.nodeName} -> ${currentNodeName}，重置按鈕狀態`);
                     this._resetButtonState(btn, currentNodeName);
                 }
             }
@@ -354,7 +354,7 @@ class NodeHelpTranslator {
         btnContainer.className = 'pa-help-translate-btn-container';
 
         const splitBtn = createSplitButton({
-            label: "翻译文档",
+            label: "翻譯文件",
             icon: "pi pi-language",
             className: "p-splitbutton-compact p-splitbutton-primary",
             align: "right",
@@ -362,15 +362,15 @@ class NodeHelpTranslator {
                 const btn = splitBtn.container.querySelector('.p-button:first-child');
                 this._handleTranslateClick(e, btn);
             },
-            // 使用函数式动态项，每次打开下拉框时实时获取最新状态
-            // 不再传递硬编码的 'bilingual'，由 _getMenuItems 内部动态决定
+            // 使用函式式動態項，每次開啟下拉框時實時取得最新狀態
+            // 不再傳遞硬編碼的 'bilingual'，由 _getMenuItems 內部動態決定
             items: () => this._getMenuItems(nodeName)
         });
 
         const mainBtn = splitBtn.container.querySelector('.p-button:first-child');
         mainBtn.classList.add('pa-translate-btn');
         mainBtn.dataset.nodeName = nodeName;
-        mainBtn.dataset.targetLang = 'zh'; // 默认翻译为中文
+        mainBtn.dataset.targetLang = 'zh'; // 預設翻譯為中文
         mainBtn._paSplitBtn = splitBtn;
         this.currentHelpPanel.splitBtn = splitBtn;
 
@@ -378,7 +378,7 @@ class NodeHelpTranslator {
 
         btnContainer.appendChild(splitBtn.container);
 
-        // 尝试将其插入到“关闭面板”按钮之前
+        // 嘗試將其插入到“關閉面板”按鈕之前
         const toggleBtn = header.querySelector('[aria-label*="panel"], [aria-label*="Panel"]');
         if (toggleBtn) {
             header.insertBefore(btnContainer, toggleBtn);
@@ -386,7 +386,7 @@ class NodeHelpTranslator {
             header.appendChild(btnContainer);
         }
 
-        logger.log(`[NodeHelpTranslator] 已注入翻译按钮(SplitBtn)到节点: ${nodeName}`);
+        logger.log(`[NodeHelpTranslator] 已注入翻譯按鈕(SplitBtn)到節點: ${nodeName}`);
 
         if (helpContent) {
             this._restoreFromCache(mainBtn, helpContent, nodeName);
@@ -395,7 +395,7 @@ class NodeHelpTranslator {
 
     _resetButtonState(btn, newNodeName) {
         btn.dataset.nodeName = newNodeName;
-        btn.dataset.targetLang = 'zh'; // 默认重置为中文
+        btn.dataset.targetLang = 'zh'; // 預設重置為中文
         this._setButtonContent(btn, 'translate');
         btn.disabled = false;
 
@@ -411,27 +411,27 @@ class NodeHelpTranslator {
     }
 
     _setButtonContent(btn, type) {
-        let label = '翻译';
+        let label = '翻譯';
         let iconClass = 'pi pi-language pa-translate-btn-icon';
         let spinning = false;
         let tooltip = '';
 
         switch (type) {
             case 'translate':
-                label = '翻译';
+                label = '翻譯';
                 iconClass = 'pi pi-language pa-translate-btn-icon';
-                tooltip = '使用✨提示词小助手翻译文档';
+                tooltip = '使用✨提示詞小助手翻譯文件';
                 break;
             case 'translating':
-                label = '翻译中...';
+                label = '翻譯中...';
                 iconClass = 'pi pi-spinner pa-translate-btn-icon';
                 spinning = true;
-                tooltip = '正在翻译文档...';
+                tooltip = '正在翻譯文件...';
                 break;
             case 'translated':
-                label = '已翻译';
+                label = '已翻譯';
                 iconClass = 'pi pi-check pa-translate-btn-icon';
-                tooltip = '点击重新翻译';
+                tooltip = '點選重新翻譯';
                 break;
         }
 
@@ -444,7 +444,7 @@ class NodeHelpTranslator {
             `;
         }
 
-        // 更新自定义 Tooltip
+        // 更新自訂 Tooltip
         if (btn._paTooltip) {
             btn._paTooltip.destroy();
             btn._paTooltip = null;
@@ -467,16 +467,16 @@ class NodeHelpTranslator {
         const from = targetLang === 'zh' ? 'en' : 'zh';
         const to = targetLang;
 
-        // 寻找内容容器的增强逻辑 (与 _handleModeChange 保持一致)
+        // 尋找內容容器的增強邏輯 (與 _handleModeChange 保持一致)
         let contentEl = null;
 
-        // 策略1: 如果按钮就在 properties-panel 中 (V3)
+        // 策略1: 如果按鈕就在 properties-panel 中 (V3)
         const v3Panel = btn.closest('[data-testid="properties-panel"]');
         if (v3Panel) {
             contentEl = v3Panel.querySelector('.node-help-content');
         }
 
-        // 策略2: 回退到旧版层级查找
+        // 策略2: 退回到舊版層級查詢
         if (!contentEl) {
             const header = btn.closest('.border-b') || btn.closest('.pa-help-translate-btn-container').parentElement;
             if (header) {
@@ -486,11 +486,11 @@ class NodeHelpTranslator {
         }
 
         if (!contentEl) {
-            UIToolkit.showStatusTip(btn, 'warn', '未找到帮助内容');
+            UIToolkit.showStatusTip(btn, 'warn', '未找到幫助內容');
             return;
         }
 
-        // 允许重新翻译
+        // 允許重新翻譯
         await this._performTranslation(btn, contentEl, nodeName, from, to);
     }
 
@@ -498,12 +498,12 @@ class NodeHelpTranslator {
         this._setButtonContent(btn, 'translating');
         btn.disabled = true;
 
-        // 用于错误处理时清理流式状态
+        // 用於錯誤處理時清理流式狀態
         let textBlocks = [];
 
         try {
-            // 重置之前的翻译状态（如果有）
-            // 如果已经翻译过，先还原DOM，以便重新提取文本
+            // 重置之前的翻譯狀態（如果有）
+            // 如果已經翻譯過，先還原DOM，以便重新提取文字
             const existingTranslatable = contentEl.querySelectorAll('.pa-translatable');
             if (existingTranslatable.length > 0) {
                 existingTranslatable.forEach(el => {
@@ -512,8 +512,8 @@ class NodeHelpTranslator {
                     }
                     el.classList.remove('pa-translatable');
                     delete el.dataset.paTranslation;
-                    // dataset.paOriginal 保留或删除皆可，保留着也没事，extractTextBlocks 不会利用它，而是读 innerText
-                    // 但是为了干净，还是清理一下
+                    // dataset.paOriginal 保留或刪除皆可，保留著也沒事，extractTextBlocks 不會利用它，而是讀 innerText
+                    // 但是為了乾淨，還是清理一下
                     delete el.dataset.paOriginal;
                 });
             }
@@ -522,8 +522,8 @@ class NodeHelpTranslator {
 
             textBlocks = this._extractTextBlocks(contentEl);
             if (textBlocks.length === 0) {
-                UIToolkit.showStatusTip(btn, 'warn', '没有找到可翻译的内容');
-                this._setButtonContent(btn, 'translate'); // 恢复为待翻译状态
+                UIToolkit.showStatusTip(btn, 'warn', '沒有找到可翻譯的內容');
+                this._setButtonContent(btn, 'translate'); // 恢復為待翻譯狀態
                 return;
             }
             // ... remainder is unchanged logic, but extractTextBlocks comes next
@@ -531,56 +531,22 @@ class NodeHelpTranslator {
 
             const textsToTranslate = textBlocks.map(block => block.text);
             let translations = [];
-            let isBaidu = false;
+            // 2. 使用 LLM 翻譯
 
-            // 1. 获取全局翻译配置
-            // 直接使用后端全局配置（与 PromptAssistant 共享）
-            try {
-                const configResp = await fetch(APIService.getApiUrl('/config/translate'));
-                if (configResp.ok) {
-                    const config = await configResp.json();
-                    if (config.provider === 'baidu') {
-                        isBaidu = true;
-                    }
-                }
-            } catch (e) {
-                logger.warn(`[NodeHelpTranslator] 获取翻译配置失败: ${e.message}，将默认使用LLM`);
-            }
+            {
+                // ---使用 LLM 翻譯---
 
-            // 2. 根据服务类型执行翻译
-            if (isBaidu) {
-                logger.log(`[NodeHelpTranslator] 使用百度翻译API进行翻译 (${from}->${to})`);
-                // 百度批量翻译是串行请求，返回结果数组
-                const results = await APIService.batchBaiduTranslate(textsToTranslate, from, to);
-
-                // 提取翻译结果，BaiduTranslateService 返回格式需与 LLM 保持一致 (data.translated)
-                // 如果某个请求失败，result.success 为 false，这里暂时填 null 跳过
-                translations = results.map(r => {
-                    if (r && r.success && r.data && r.data.translated) {
-                        return r.data.translated;
-                    }
-                    return null;
-                });
-
-                // 检查是否所有翻译都失败了
-                const successCount = translations.filter(t => t !== null).length;
-                if (successCount === 0 && textsToTranslate.length > 0) {
-                    throw new Error('所有文本翻译失败 (Baidu)');
-                }
-
-            } else {
-                // ---使用LLM翻译---
                 const textCount = textsToTranslate.length;
                 const enableStreaming = typeof window !== 'undefined' &&
                     window.FEATURES && window.FEATURES.enableStreaming !== false;
 
                 if (enableStreaming) {
-                    // ---LLM单请求批量流式翻译---
-                    logger.log(`[NodeHelpTranslator] 使用LLM批量流式翻译 (${from}->${to}) | 文本数:${textCount}`);
+                    // ---LLM單請求批次流式翻譯---
+                    logger.log(`[NodeHelpTranslator] 使用LLM批次流式翻譯 (${from}->${to}) | 文字數:${textCount}`);
 
                     const totalBlocks = textsToTranslate.length;
 
-                    // 1. 先为所有文本块创建流式显示区域
+                    // 1. 先為所有文字塊建立流式顯示區域
                     textBlocks.forEach((block, i) => {
                         const el = block.element;
                         if (!el.dataset.paOriginal) {
@@ -594,34 +560,34 @@ class NodeHelpTranslator {
                         el.innerHTML = `${wrappedOriginal}${separator}${streamingArea}`;
                     });
 
-                    // 2. 构建带编号的批量翻译请求文本
+                    // 2. 構建帶編號的批次翻譯請求文字
                     // 格式：[1] 原文1\n[2] 原文2\n...
                     const numberedText = textsToTranslate
                         .map((text, i) => `[${i + 1}] ${text}`)
                         .join('\n\n');
 
-                    // 3. 流式解析状态
+                    // 3. 流式解析狀態
                     let fullContent = '';
                     let currentBlockIndex = -1;
                     let blockTranslations = new Array(totalBlocks).fill('');
 
-                    // 4. 发起单次流式翻译请求（使用全局配置）
+                    // 4. 發起單次流式翻譯請求（使用全域性設定）
                     const result = await this._llmTranslateStreamWithConfig(
                         numberedText,
                         from,
                         to,
-                        null,  // 使用全局配置，不需要传递独立参数
+                        null,  // 使用全域性設定，不需要傳遞獨立引數
                         (chunk) => {
                             fullContent += chunk;
 
-                            // 解析流式内容，识别编号并更新对应DOM
+                            // 解析流式內容，識別編號並更新對應DOM
                             this._parseAndUpdateStreamingContent(
                                 fullContent,
                                 textBlocks,
                                 blockTranslations
                             );
 
-                            // 更新进度
+                            // 更新進度
                             const completedCount = blockTranslations.filter(t => t.length > 0).length;
                             const percent = Math.round((completedCount / totalBlocks) * 100);
                             if (btn._paSplitBtn) {
@@ -630,10 +596,10 @@ class NodeHelpTranslator {
                         }
                     );
 
-                    // 5. 最终解析确保所有内容都被处理
+                    // 5. 最終解析確保所有內容都被處理
                     this._parseAndUpdateStreamingContent(fullContent, textBlocks, blockTranslations, true);
 
-                    // 6. 收集翻译结果并更新为最终样式
+                    // 6. 收集翻譯結果並更新為最終樣式
                     textBlocks.forEach((block, i) => {
                         const el = block.element;
                         const translation = blockTranslations[i]?.trim();
@@ -641,38 +607,38 @@ class NodeHelpTranslator {
                         if (translation) {
                             translations.push(translation);
                             el.dataset.paTranslation = translation;
-                            // 切换为正式的翻译样式
+                            // 切換為正式的翻譯樣式
                             const wrappedOriginal = `<span class="pa-original-content">${el.dataset.paOriginal}</span>`;
                             const separator = `<span class="pa-trans-separator"></span>`;
                             const styledTranslation = `<span class="pa-trans-text">${translation.replace(/\n/g, '<br>')}</span>`;
                             el.innerHTML = `${wrappedOriginal}${separator}${styledTranslation}`;
                         } else {
                             translations.push(null);
-                            logger.warn(`[NodeHelpTranslator] 第${i + 1}个文本块翻译失败`);
+                            logger.warn(`[NodeHelpTranslator] 第${i + 1}個文字塊翻譯失敗`);
                             el.innerHTML = el.dataset.paOriginal;
                             el.classList.remove('pa-translatable');
                         }
                     });
 
-                    // 检查翻译成功率
+                    // 檢查翻譯成功率
                     const successCount = translations.filter(t => t !== null).length;
                     if (successCount === 0 && textsToTranslate.length > 0) {
-                        throw new Error('所有文本翻译失败 (LLM Stream)');
+                        throw new Error('所有文字翻譯失敗 (LLM Stream)');
                     }
 
                 } else if (textCount <= 5) {
-                    // 文本较少时，直接使用单次批量翻译
-                    logger.log(`[NodeHelpTranslator] 使用LLM单次批量翻译 (${from}->${to}) | 文本数:${textCount}`);
+                    // 文字較少時，直接使用單次批次翻譯
+                    logger.log(`[NodeHelpTranslator] 使用LLM單次批次翻譯 (${from}->${to}) | 文字數:${textCount}`);
                     const result = await APIService.llmBatchTranslate(textsToTranslate, from, to);
 
                     if (result.success && result.data && result.data.translations) {
                         translations = result.data.translations;
                     } else {
-                        throw new Error(result.error || '翻译接口返回错误');
+                        throw new Error(result.error || '翻譯介面返回錯誤');
                     }
                 } else {
-                    // 文本较多时，使用并行分块翻译
-                    logger.log(`[NodeHelpTranslator] 使用LLM并行分块翻译 (${from}->${to}) | 文本数:${textCount}`);
+                    // 文字較多時，使用並行分塊翻譯
+                    logger.log(`[NodeHelpTranslator] 使用LLM並行分塊翻譯 (${from}->${to}) | 文字數:${textCount}`);
                     const result = await APIService.llmParallelBatchTranslate(textsToTranslate, from, to, {
                         chunkSize: 5,
                         concurrency: 3,
@@ -687,30 +653,30 @@ class NodeHelpTranslator {
                     if (result.success && result.data && result.data.translations) {
                         translations = result.data.translations;
                     } else {
-                        throw new Error(result.error || '并行翻译失败');
+                        throw new Error(result.error || '並行翻譯失敗');
                     }
                 }
             }
 
-            // 3. 流式模式下不需要再渲染（已在循环中完成），非流式需要渲染
+            // 3. 流式模式下不需要再渲染（已在迴圈中完成），非流式需要渲染
             const enableStreaming = typeof window !== 'undefined' &&
                 window.FEATURES && window.FEATURES.enableStreaming !== false;
 
-            if (!enableStreaming || isBaidu) {
-                // 非流式模式或百度翻译：批量渲染结果
+            if (!enableStreaming) {
+                // 非流式模式：批次渲染結果
                 const cleanedTranslations = translations.map(t => t ? t.replace(/^\|\s*/, '') : t);
                 this._renderTranslations(textBlocks, cleanedTranslations, nodeName);
             } else {
-                // 流式模式：清理结果并保存缓存
+                // 流式模式：清理結果並儲存快取
                 const cleanedTranslations = translations.map(t => t ? t.replace(/^\|\s*/, '') : t);
-                // 更新 dataset 中的翻译结果（用于缓存和模式切换）
+                // 更新 dataset 中的翻譯結果（用於快取和模式切換）
                 textBlocks.forEach((block, index) => {
                     const translation = cleanedTranslations[index];
                     if (translation) {
                         block.element.dataset.paTranslation = translation;
                     }
                 });
-                // 保存缓存
+                // 儲存快取
                 const cacheData = cleanedTranslations.map((t, i) => ({ index: i, translation: t })).filter(item => item.translation);
                 this._saveToCache(nodeName, {
                     translations: cacheData,
@@ -728,12 +694,12 @@ class NodeHelpTranslator {
             this._setButtonContent(btn, 'translated');
 
         } catch (error) {
-            logger.error(`[NodeHelpTranslator] 翻译失败: ${error.message}`);
-            UIToolkit.showStatusTip(btn, 'error', '翻译失败: ' + error.message);
+            logger.error(`[NodeHelpTranslator] 翻譯失敗: ${error.message}`);
+            UIToolkit.showStatusTip(btn, 'error', '翻譯失敗: ' + error.message);
             this._setButtonContent(btn, 'translate');
             btn.disabled = false;
 
-            // 清理流式状态
+            // 清理流式狀態
             textBlocks?.forEach(block => {
                 const el = block.element;
                 if (el.dataset.paOriginal && !el.dataset.paTranslation) {
@@ -747,23 +713,23 @@ class NodeHelpTranslator {
     }
 
     /**
-     * 带可选服务/模型配置的流式翻译
-     * @param {string} text - 要翻译的文本
-     * @param {string} fromLang - 源语言
-     * @param {string} toLang - 目标语言
-     * @param {Object|null} config - 可选配置 { serviceId, modelName }
-     * @param {Function} onChunk - 接收每个 chunk 的回调函数
+     * 帶可選服務/模型設定的流式翻譯
+     * @param {string} text - 要翻譯的文字
+     * @param {string} fromLang - 源語言
+     * @param {string} toLang - 目標語言
+     * @param {Object|null} config - 可選設定 { serviceId, modelName }
+     * @param {Function} onChunk - 接收每個 chunk 的回撥函式
      */
     async _llmTranslateStreamWithConfig(text, fromLang, toLang, config, onChunk) {
         try {
             if (!text || text.trim() === '') {
-                throw new Error('请输入要翻译的内容');
+                throw new Error('請輸入要翻譯的內容');
             }
 
             const request_id = APIService.generateRequestId('trans');
             const apiUrl = APIService.getApiUrl('llm/translate/stream');
 
-            // 构建请求体，添加可选的服务/模型参数
+            // 構建請求體，新增可選的服務/模型引數
             const body = {
                 text,
                 from: fromLang,
@@ -771,11 +737,11 @@ class NodeHelpTranslator {
                 request_id
             };
 
-            // 如果有独立配置，添加服务和模型参数
+            // 如果有獨立設定，新增服務和模型引數
             if (config && config.serviceId && config.modelName) {
                 body.service_id = config.serviceId;
                 body.model_name = config.modelName;
-                logger.debug(`[NodeHelpTranslator] 流式翻译使用指定服务: ${config.serviceId} - ${config.modelName}`);
+                logger.debug(`[NodeHelpTranslator] 流式翻譯使用指定服務: ${config.serviceId} - ${config.modelName}`);
             }
 
             const response = await fetch(apiUrl, {
@@ -816,7 +782,7 @@ class NodeHelpTranslator {
                             }
                         } catch (parseError) {
                             if (parseError.message !== 'Unexpected end of JSON input') {
-                                logger.warn(`解析 SSE 数据失败: ${parseError.message}`);
+                                logger.warn(`解析 SSE 資料失敗: ${parseError.message}`);
                             }
                         }
                     }
@@ -826,30 +792,30 @@ class NodeHelpTranslator {
             return finalResult;
 
         } catch (error) {
-            logger.error(`[NodeHelpTranslator] 流式翻译失败: ${error.message}`);
+            logger.error(`[NodeHelpTranslator] 流式翻譯失敗: ${error.message}`);
             return { success: false, error: error.message };
         }
     }
 
     /**
-     * 解析流式翻译内容并更新对应的DOM元素
-     * @param {string} content - 累积的流式内容
-     * @param {Array} textBlocks - 文本块数组
-     * @param {Array} blockTranslations - 各块翻译结果数组
-     * @param {boolean} isFinal - 是否为最终解析
+     * 解析流式翻譯內容並更新對應的DOM元素
+     * @param {string} content - 累積的流式內容
+     * @param {Array} textBlocks - 文字塊陣列
+     * @param {Array} blockTranslations - 各塊翻譯結果陣列
+     * @param {boolean} isFinal - 是否為最終解析
      */
     _parseAndUpdateStreamingContent(content, textBlocks, blockTranslations, isFinal = false) {
         if (!content) return;
 
-        // 使用正则解析带编号的翻译内容
-        // 格式：[1] 翻译内容1\n[2] 翻译内容2\n...
-        // 或者：[1]翻译内容1[2]翻译内容2...（无换行）
+        // 使用正則解析帶編號的翻譯內容
+        // 格式：[1] 翻譯內容1\n[2] 翻譯內容2\n...
+        // 或者：[1]翻譯內容1[2]翻譯內容2...（無換行）
         const blockPattern = /\[(\d+)\]\s*/g;
         const matches = [...content.matchAll(blockPattern)];
 
         if (matches.length === 0) {
-            // 没有找到编号，可能还在输出第一个块的内容
-            // 尝试更新第一个块
+            // 沒有找到編號，可能還在輸出第一個塊的內容
+            // 嘗試更新第一個塊
             if (textBlocks.length > 0) {
                 const streamingEl = textBlocks[0].element.querySelector('.pa-streaming-trans-text');
                 if (streamingEl) {
@@ -860,25 +826,25 @@ class NodeHelpTranslator {
             return;
         }
 
-        // 解析每个块的内容
+        // 解析每個塊的內容
         for (let i = 0; i < matches.length; i++) {
             const match = matches[i];
             const blockNum = parseInt(match[1], 10);
-            const blockIndex = blockNum - 1; // 转为0-indexed
+            const blockIndex = blockNum - 1; // 轉為0-indexed
 
             if (blockIndex < 0 || blockIndex >= textBlocks.length) continue;
 
-            // 计算该块内容的起止位置
+            // 計算該塊內容的起止位置
             const startPos = match.index + match[0].length;
             const endPos = (i + 1 < matches.length) ? matches[i + 1].index : content.length;
 
-            // 提取该块的翻译内容
+            // 提取該塊的翻譯內容
             const blockContent = content.substring(startPos, endPos).trim();
 
-            // 更新翻译数组
+            // 更新翻譯陣列
             blockTranslations[blockIndex] = blockContent;
 
-            // 更新DOM显示
+            // 更新DOM顯示
             const streamingEl = textBlocks[blockIndex].element.querySelector('.pa-streaming-trans-text');
             if (streamingEl) {
                 streamingEl.textContent = blockContent;
@@ -887,24 +853,24 @@ class NodeHelpTranslator {
     }
 
     /**
-     * 提取文本块
+     * 提取文字塊
      */
     _extractTextBlocks(rootEl) {
         const blocks = [];
-        // 优化1：不提取 th (表头)，因为无需翻译
+        // 優化1：不提取 th (表頭)，因為無需翻譯
         const candidates = rootEl.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td');
 
         for (const el of candidates) {
             const text = el.innerText.trim();
             if (!text) continue;
 
-            // 过滤纯数字和标点
+            // 過濾純數字和標點
             if (/^[0-9\s\p{P}]+$/u.test(text)) continue;
 
-            // 优化2：过滤看似“类型”定义的纯大写单词 (如 IMAGE, FLOAT, BOOLEAN, COMBO等)
-            // 允许特定符号如下划线，但不包含空格（通常类型是一个单词）
-            // 限制长度<30，防止误伤全大写的长句子
-            // 注意：参数名通常是 snake_case (小写)，所以不会被过滤
+            // 優化2：過濾看似“型別”定義的純大寫單詞 (如 IMAGE, FLOAT, BOOLEAN, COMBO等)
+            // 允許特定符號如下劃線，但不包含空格（通常型別是一個單詞）
+            // 限制長度<30，防止誤傷全大寫的長句子
+            // 注意：引數名通常是 snake_case (小寫)，所以不會被過濾
             if (/^[A-Z0-9_]+$/.test(text) && text.length < 30) continue;
 
             if (el.closest('pre') || el.closest('code')) continue;
@@ -923,7 +889,7 @@ class NodeHelpTranslator {
     }
 
     _renderTranslations(blocks, translations, nodeName) {
-        // 保存用于缓存的数据
+        // 儲存用於快取的資料
         const cacheData = [];
 
         blocks.forEach((block, index) => {
@@ -940,16 +906,16 @@ class NodeHelpTranslator {
 
             this._updateBlockContent(el, 'bilingual');
 
-            // 收集缓存数据（存储原始HTML的哈希或简单选择器作为标识可能不可靠，因为DOM结构变化）
-            // 这里我们使用一种简单策略：按顺序存储。
-            // 只要帮助文档内容没变，顺序提取的文本块也应该没变。
+            // 收集快取資料（儲存原始HTML的雜湊或簡單選擇器作為標識可能不可靠，因為DOM結構變化）
+            // 這裡我們使用一種簡單策略：按順序儲存。
+            // 只要幫助文件內容沒變，順序提取的文字塊也應該沒變。
             cacheData.push({
-                index: index, // 保存索引，以便恢复时匹配
+                index: index, // 儲存索引，以便恢復時匹配
                 translation: translation
             });
         });
 
-        // 保存到缓存
+        // 儲存到快取
         if (nodeName) {
             this._saveToCache(nodeName, {
                 translations: cacheData,
@@ -971,7 +937,7 @@ class NodeHelpTranslator {
         el.innerHTML = `${wrappedOriginal}${separator}${styledTranslation}`;
     }
 
-    // --- 缓存管理 ---
+    // --- 快取管理 ---
 
     _getCacheKey() {
         return 'pa_node_help_translations';
@@ -984,7 +950,7 @@ class NodeHelpTranslator {
             const cache = JSON.parse(raw);
             return cache[nodeName] || null;
         } catch (e) {
-            console.error('[NodeHelpTranslator] 读取缓存失败', e);
+            console.error('[NodeHelpTranslator] 讀取快取失敗', e);
             return null;
         }
     }
@@ -997,12 +963,12 @@ class NodeHelpTranslator {
 
             cache[nodeName] = data;
 
-            // 简单的清理策略：如果太大了，清空旧的（虽然sessionStorage限制是按域名，但也要防止无限增长）
-            // 这里暂不实现复杂LRU，假设用户单次会话查看的节点有限
+            // 簡單的清理策略：如果太大了，清空舊的（雖然sessionStorage限制是按域名，但也要防止無限增長）
+            // 這裡暫不實現複雜LRU，假設使用者單次會話檢視的節點有限
 
             sessionStorage.setItem(key, JSON.stringify(cache));
         } catch (e) {
-            console.error('[NodeHelpTranslator] 写入缓存失败', e);
+            console.error('[NodeHelpTranslator] 寫入快取失敗', e);
         }
     }
 
@@ -1010,30 +976,30 @@ class NodeHelpTranslator {
         const cached = this._loadFromCache(nodeName);
         if (!cached) return false;
 
-        // 检查是否过期（例如超过24小时？其实sessionStorage已经限制了会话生命周期，这里可以不检查时间）
-        // 但检查是否匹配当前内容结构很重要。
-        // 我们尝试按索引恢复。
+        // 檢查是否過期（例如超過24小時？其實sessionStorage已經限制了會話生命週期，這裡可以不檢查時間）
+        // 但檢查是否匹配目前內容結構很重要。
+        // 我們嘗試按索引恢復。
 
         const textBlocks = this._extractTextBlocks(contentEl);
         if (textBlocks.length === 0) return false;
 
-        // 简单的完整性检查：如果缓存的索引超出了当前文本块数量，可能内容变了
+        // 簡單的完整性檢查：如果快取的索引超出了目前文字塊數量，可能內容變了
         const maxIndex = Math.max(...cached.translations.map(t => t.index));
         if (maxIndex >= textBlocks.length) {
-            logger.warn(`[NodeHelpTranslator] 缓存与当前内容不匹配(索引溢出)，跳过恢复: ${nodeName}`);
+            logger.warn(`[NodeHelpTranslator] 快取與目前內容不匹配(索引溢位)，跳過恢復: ${nodeName}`);
             return false;
         }
 
-        // 恢复翻译
-        // 构建全量的 translations 数组
-        // cached.translations 是稀疏的，只包含有翻译的块
+        // 恢復翻譯
+        // 構建全量的 translations 陣列
+        // cached.translations 是稀疏的，只包含有翻譯的塊
         const appliedTranslations = new Array(textBlocks.length).fill(null);
         let matchCount = 0;
 
         cached.translations.forEach(item => {
             if (item.index < textBlocks.length) {
-                // 可选：对比一下原文内容是否大致匹配？（防止内容微调导致错位）
-                // 这里为了性能暂不对比原文，严格依赖提取顺序
+                // 可選：對比一下原文內容是否大致匹配？（防止內容微調導致錯位）
+                // 這裡為了效能暫不對比原文，嚴格依賴提取順序
                 appliedTranslations[item.index] = item.translation;
                 matchCount++;
             }
@@ -1044,40 +1010,40 @@ class NodeHelpTranslator {
         // 渲染
         this._renderTranslations(textBlocks, appliedTranslations, null); // passing null as nodeName to avoid recursive save
 
-        // 恢复状态
+        // 恢復狀態
         const viewMode = cached.viewMode || (cached.bilingual !== false ? 'bilingual' : 'translation-only');
         this.stateCache.set(nodeName, { translated: true, viewMode: viewMode });
 
-        // 更新按钮状态
+        // 更新按鈕狀態
         this._setButtonContent(btn, 'translated');
 
-        // 更新 SplitButton 菜单
+        // 更新 SplitButton 選單
         if (btn._paSplitBtn) {
             btn._paSplitBtn.updateMenu(this._getMenuItems(nodeName, viewMode));
         }
 
-        // 应用显示模式
+        // 應用顯示模式
         this._applyViewMode(contentEl, viewMode);
 
-        logger.log(`[NodeHelpTranslator] 已从缓存恢复翻译: ${nodeName}`);
+        logger.log(`[NodeHelpTranslator] 已從快取恢復翻譯: ${nodeName}`);
         return true;
     }
 
     cleanup() {
-        // 清理定时器
+        // 清理定時器
         if (this._injectTimer) {
             clearTimeout(this._injectTimer);
             this._injectTimer = null;
         }
 
-        // 停止并清理 MutationObserver
+        // 停止並清理 MutationObserver
         if (this.observer) {
             this.observer.disconnect();
             this.observer = null;
         }
         this.isObserving = false;
 
-        // 移除所有已注入的翻译按钮
+        // 移除所有已注入的翻譯按鈕
         const translationButtons = document.querySelectorAll('.pa-help-translate-btn-container');
         translationButtons.forEach(btn => {
             // 清理 tooltip
@@ -1086,26 +1052,26 @@ class NodeHelpTranslator {
                 mainBtn._paTooltip.destroy();
                 mainBtn._paTooltip = null;
             }
-            // 移除按钮容器
+            // 移除按鈕容器
             btn.remove();
         });
 
-        // 清理状态缓存
+        // 清理狀態快取
         this.stateCache.clear();
 
-        // 重置当前帮助面板引用
+        // 重置目前幫助面板引用
         this.currentHelpPanel = {
             nodeName: null,
             element: null,
             bilingualSwitch: null
         };
 
-        logger.log("[NodeHelpTranslator] 已清理所有资源");
+        logger.log("[NodeHelpTranslator] 已清理所有資源");
     }
 
     /**
-     * 应用视图模式
-     * @param {HTMLElement} contentEl 内容元素
+     * 應用檢視模式
+     * @param {HTMLElement} contentEl 內容元素
      * @param {string} mode 'bilingual' | 'translation-only' | 'original-only'
      */
     _applyViewMode(contentEl, mode) {
@@ -1126,13 +1092,13 @@ class NodeHelpTranslator {
     }
 
     /**
-     * 获取下拉菜单配置
+     * 取得下拉選單設定
      * @param {string} nodeName
      * @param {string} currentMode
      * @returns {Array}
      */
     _getMenuItems(nodeName, currentMode) {
-        // 如果未显式传递模式，则从状态缓存中实时获取（解决动态菜单打开时的状态同步问题）
+        // 如果未顯式傳遞模式，則從狀態快取中實時取得（解決動態選單開啟時的狀態同步問題）
         if (!currentMode) {
             currentMode = this.stateCache.get(nodeName)?.viewMode || 'bilingual';
         }
@@ -1140,20 +1106,20 @@ class NodeHelpTranslator {
         const btn = document.querySelector(`.pa-translate-btn[data-node-name="${nodeName}"]`);
         const targetLang = btn ? (btn.dataset.targetLang || 'zh') : 'zh';
 
-        // 异步获取最新配置（确保下次打开或后台更新时数据正确）
+        // 非同步取得最新設定（確保下次開啟或後台更新時資料正確）
         this._getTranslateConfig();
 
-        // 立即使用的配置
+        // 立即使用的設定
         const cachedConfig = this._currentTranslateConfig;
         const currentServiceId = cachedConfig?.provider || null;
         const currentModelName = cachedConfig?.model || null;
 
-        // 构建服务选择子菜单
+        // 構建服務選擇子選單
         const serviceMenuItems = this._buildServiceMenuItems(nodeName, currentMode, currentServiceId, currentModelName);
 
         return [
             {
-                label: '翻译成中文',
+                label: '翻譯成中文',
                 icon: targetLang === 'zh' ? 'pi pi-check' : '',
                 className: targetLang === 'zh' ? 'pa-menu-item-active' : '',
                 command: () => {
@@ -1167,7 +1133,7 @@ class NodeHelpTranslator {
                 }
             },
             {
-                label: '翻译成英文',
+                label: '翻譯成英文',
                 icon: targetLang === 'en' ? 'pi pi-check' : '',
                 className: targetLang === 'en' ? 'pa-menu-item-active' : '',
                 command: () => {
@@ -1182,29 +1148,29 @@ class NodeHelpTranslator {
             },
             { separator: true },
             {
-                label: '中英对照',
+                label: '中英對照',
                 checked: currentMode === 'bilingual',
                 command: () => this._handleModeChange(nodeName, 'bilingual')
             },
             {
-                label: '显示译文',
+                label: '顯示譯文',
                 checked: currentMode === 'translation-only',
                 command: () => this._handleModeChange(nodeName, 'translation-only')
             },
             {
-                label: '显示原文',
+                label: '顯示原文',
                 checked: currentMode === 'original-only',
                 command: () => this._handleModeChange(nodeName, 'original-only')
             },
             { separator: true },
             {
-                label: '选择服务',
+                label: '選擇服務',
                 icon: 'pi pi-server',
                 items: serviceMenuItems
             },
             { separator: true },
             {
-                label: '重新翻译',
+                label: '重新翻譯',
                 icon: 'pi pi-refresh',
                 command: () => {
                     const b = document.querySelector(`.pa-translate-btn[data-node-name="${nodeName}"]`);
@@ -1215,61 +1181,31 @@ class NodeHelpTranslator {
     }
 
     /**
-     * 构建服务选择子菜单
+     * 構建服務選擇子選單
      */
     _buildServiceMenuItems(nodeName, currentMode, currentServiceId, currentModelName) {
         const services = this._servicesCache || [];
 
         if (services.length === 0 && !this._servicesCache) {
-            // 异步加载服务列表，加载完成后刷新菜单
+            // 非同步載入服務列表，載入完成後重新整理選單
             this._getAvailableServices().then(() => {
                 if (this.currentHelpPanel.splitBtn) {
                     this.currentHelpPanel.splitBtn.updateMenu(this._getMenuItems(nodeName, currentMode));
                 }
             });
-            return [{ label: '加载中...', disabled: true }];
+            return [{ label: '載入中...', disabled: true }];
         }
 
         const menuItems = [];
 
-        // 1. 添加百度翻译选项（始终显示）
-        const isBaidu = currentServiceId === 'baidu';
-        menuItems.push({
-            label: '百度翻译',
-            icon: isBaidu ? 'pi pi-check' : '',
-            command: async () => {
-                const success = await this._setTranslateConfig('baidu', '');
-                if (success) {
-                    // 立即更新本地缓存，实现实时同步
-                    this._currentTranslateConfig = { provider: 'baidu', model: '' };
-
-                    UIToolkit.showStatusTip(
-                        document.querySelector(`.pa-translate-btn[data-node-name="${nodeName}"]`),
-                        'success',
-                        '已选择: 百度翻译'
-                    );
-                    if (this.currentHelpPanel.splitBtn) {
-                        this.currentHelpPanel.splitBtn.updateMenu(this._getMenuItems(nodeName, currentMode));
-                    }
-
-                    // 广播全局服务变更事件，通知其他组件同步
-                    window.dispatchEvent(new CustomEvent('pa-service-changed', {
-                        detail: { service_type: 'translate', service_id: 'baidu' }
-                    }));
-                }
-            }
-        });
-
-        menuItems.push({ separator: true });
-
-        // 2. 为每个 LLM 服务创建菜单项
+        // 為每個 LLM 服務建立選單項
         services.filter(s => s.llm_models && s.llm_models.length > 0).forEach(service => {
             const isCurrentService = currentServiceId === service.id;
             const models = service.llm_models || [];
 
             if (models.length === 0) return;
 
-            // 创建模型子菜单
+            // 建立模型子選單
             const modelItems = models.map(model => {
                 const isCurrentModel = isCurrentService && currentModelName === model.name;
                 return {
@@ -1278,20 +1214,20 @@ class NodeHelpTranslator {
                     command: async () => {
                         const success = await this._setTranslateConfig(service.id, model.name);
                         if (success) {
-                            // 立即更新本地缓存，实现实时同步
+                            // 立即更新本地快取，實現實時同步
                             this._currentTranslateConfig = { provider: service.id, model: model.name };
 
                             const modelLabel = model.display_name || model.name;
                             UIToolkit.showStatusTip(
                                 document.querySelector(`.pa-translate-btn[data-node-name="${nodeName}"]`),
                                 'success',
-                                `已选择: ${service.name} - ${modelLabel}`
+                                `已選擇: ${service.name} - ${modelLabel}`
                             );
                             if (this.currentHelpPanel.splitBtn) {
                                 this.currentHelpPanel.splitBtn.updateMenu(this._getMenuItems(nodeName, currentMode));
                             }
 
-                            // 广播全局服务变更事件，通知其他组件同步
+                            // 廣播全域性服務變更事件，通知其他元件同步
                             window.dispatchEvent(new CustomEvent('pa-service-changed', {
                                 detail: { service_type: 'translate', service_id: service.id, model_name: model.name }
                             }));
@@ -1320,11 +1256,11 @@ class NodeHelpTranslator {
         const btn = document.querySelector(`.pa-translate-btn[data-node-name="${nodeName}"]`);
         if (!btn) return;
 
-        // 寻找内容容器的增强逻辑
+        // 尋找內容容器的增強邏輯
         // Find header then panel then content
         let contentEl = null;
 
-        // 按钮就在 properties-panel 中 (V3)
+        // 按鈕就在 properties-panel 中 (V3)
         const v3Panel = btn.closest('[data-testid="properties-panel"]');
         if (v3Panel) {
             contentEl = v3Panel.querySelector('.node-help-content');

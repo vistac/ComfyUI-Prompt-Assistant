@@ -1,6 +1,6 @@
 /**
- * 提示词小助手核心类
- * 统一管理小助手的生命周期、实例创建、UI交互等功能
+ * 提示詞小助手核心類
+ * 統一管理小助手的生命週期、例項建立、UI互動等功能
  */
 
 import { app } from "../../../../scripts/app.js";
@@ -21,61 +21,79 @@ import { nodeMountService, RENDER_MODE } from "../services/NodeMountService.js";
 import { AssistantContainer, ANCHOR_POSITION } from "./AssistantContainer.js";
 import { PopupManager } from "../utils/popupManager.js";
 import { MarkdownNoteTranslate } from "../utils/markdownNoteTranslate.js";
+import { showPromptTranslationDialog } from "./translationDialog.js";
+import { detectMode, extractionPrompt, translationSystemPrompt } from "./promptChatPrompt.js";
 
 
 
-// ====================== 工具函数 ======================
+// Prompt node 判定（沿用 PromptChat 的目標欄位概念）
+const PROMPT_FIELDS = new Set(["prompt", "detail", "positive_prompt", "text"]);
+const PROMPT_SKIP_TYPES = new Set([
+    "TextGenerate", "TextGenerateV2", "MarkdownNote", "Note", "PreviewAny", "ShowText"
+]);
+
+function isPromptNodeWidget(widget) {
+    const nodeType = widget?.nodeInfo?.nodeType || widget?.nodeInfo?.type || "";
+    if (widget?.nodeInfo?.isNoteNode || PROMPT_SKIP_TYPES.has(nodeType)) return false;
+    const field = String(widget?.inputId || widget?.name || "").toLowerCase();
+    if (PROMPT_FIELDS.has(field)) return true;
+    return nodeType === "PrimitiveStringMultiline" && field === "value";
+}
+
+const translationSessions = new Map();
+
+// ====================== 工具函式 ======================
 
 /**
- * 计算小助手UI的预设宽度
- * 根据当前启用的功能数量返回对应的固定宽度值
- * @returns {number} 宽度值（像素）
+ * 計算小助手UI的預設寬度
+ * 根據目前啟用的功能數量返回對應的固定寬度值
+ * @returns {number} 寬度值（畫素）
  */
 function calculateAssistantWidth() {
-    // 统计启用的功能
+    // 統計啟用的功能
     const hasHistory = window.FEATURES.history;
     const hasTag = window.FEATURES.tag;
     const hasExpand = window.FEATURES.expand;
     const hasTranslate = window.FEATURES.translate;
 
-    // 统计非历史功能的数量
+    // 統計非歷史功能的數量
     const otherFeaturesCount = [hasTag, hasExpand, hasTranslate].filter(Boolean).length;
 
-    // 根据功能组合返回预设常量宽度
+    // 根據功能組合返回預設常量寬度
     if (hasHistory && otherFeaturesCount === 3) {
-        return 143; // 所有功能全开 (历史3 + 分隔线1 + 其它3)
+        return 143; // 所有功能全開 (歷史3 + 分隔線1 + 其它3)
     } else if (hasHistory && otherFeaturesCount === 2) {
-        return 121; // 历史 + 两个其它
+        return 121; // 歷史 + 兩個其它
     } else if (hasHistory && otherFeaturesCount === 1) {
-        return 99;  // 历史 + 一个其它
+        return 99;  // 歷史 + 一個其它
     } else if (hasHistory && otherFeaturesCount === 0) {
-        return 77;  // 只有历史功能
+        return 77;  // 只有歷史功能
     } else if (!hasHistory && otherFeaturesCount === 3) {
-        return 72;  // 关闭历史的三个功能
+        return 72;  // 關閉歷史的三個功能
     } else if (!hasHistory && otherFeaturesCount === 2) {
-        return 50;  // 只有两个按钮
+        return 50;  // 只有兩個按鈕
     } else if (!hasHistory && otherFeaturesCount === 1) {
-        return 28;  // 只有一个按钮
+        return 28;  // 只有一個按鈕
     }
 
-    return 28; // 默认
+    return 28; // 預設
 }
 
 
 
 /**
- * 防抖函数
- * 限制函数调用频率，避免频繁触发导致性能问题
+ * 防抖函式
+ * 限制函式呼叫頻率，避免頻繁觸發導致效能問題
  */
 function debounce(func, wait = 100) {
     return EventManager.debounce(func, wait);
 }
 
 /**
- * 获取输入元素的内容
- * 支持普通textarea、Tiptap编辑器、ProseMirror编辑器等
- * @param {object} widget - 小助手widget对象
- * @returns {string} 输入内容
+ * 取得輸入元素的內容
+ * 支援普通textarea、Tiptap編輯器、ProseMirror編輯器等
+ * @param {object} widget - 小助手widget物件
+ * @returns {string} 輸入內容
  */
 function getInputValue(widget, options = {}) {
     if (!widget || !widget.inputEl) {
@@ -85,18 +103,18 @@ function getInputValue(widget, options = {}) {
     const inputEl = widget.inputEl;
     const returnHtml = options.html === true;
 
-    // 标准textarea
+    // 標準textarea
     if (inputEl.tagName === 'TEXTAREA' && inputEl.value !== undefined) {
         return inputEl.value;
     }
 
-    // Tiptap/ProseMirror/comfy-markdown编辑器
+    // Tiptap/ProseMirror/comfy-markdown編輯器
     if (inputEl.classList.contains('tiptap') ||
         inputEl.classList.contains('ProseMirror') ||
         inputEl.classList.contains('comfy-markdown')) {
 
         let targetEl = inputEl;
-        // 对于comfy-markdown，查找内部编辑器元素
+        // 對於comfy-markdown，查詢內部編輯器元素
         if (inputEl.classList.contains('comfy-markdown')) {
             const editorEl = inputEl.querySelector('.tiptap, .ProseMirror');
             if (editorEl) {
@@ -113,12 +131,12 @@ function getInputValue(widget, options = {}) {
             return textContent;
         }
 
-        // 从widget.value获取
+        // 從widget.value取得
         if (widget.value !== undefined) {
             return widget.value;
         }
 
-        // 从node.widgets找到对应的widget.value
+        // 從node.widgets找到對應的widget.value
         if (widget.node && widget.node.widgets) {
             const matchingWidget = widget.node.widgets.find(w =>
                 w.name === widget.inputId || w.name === 'text'
@@ -151,14 +169,14 @@ function getInputValue(widget, options = {}) {
 }
 
 /**
- * 设置输入元素的内容
- * 支持普通textarea、Tiptap编辑器、ProseMirror编辑器等
- * @param {object} widget - 小助手widget对象
- * @param {string} content - 要设置的内容
- * @param {object} options - 配置选项
- * @param {boolean} options.html - 是否作为 HTML 内容设置
- * @param {boolean} options.silent - 是否静默更新（不触发事件，用于流式输出）
- * @returns {boolean} 是否设置成功
+ * 設定輸入元素的內容
+ * 支援普通textarea、Tiptap編輯器、ProseMirror編輯器等
+ * @param {object} widget - 小助手widget物件
+ * @param {string} content - 要設定的內容
+ * @param {object} options - 設定選項
+ * @param {boolean} options.html - 是否作為 HTML 內容設定
+ * @param {boolean} options.silent - 是否靜默更新（不觸發事件，用於流式輸出）
+ * @returns {boolean} 是否設定成功
  */
 function setInputValue(widget, content, options = {}) {
     if (!widget || !widget.inputEl) {
@@ -167,15 +185,15 @@ function setInputValue(widget, content, options = {}) {
 
     const inputEl = widget.inputEl;
     const useHtml = options.html === true;
-    const silent = options.silent === true;  // 流式更新时不触发事件
+    const silent = options.silent === true;  // 流式更新時不觸發事件
 
     try {
-        // 标准textarea
+        // 標準textarea
         if (inputEl.tagName === 'TEXTAREA' && inputEl.value !== undefined) {
             inputEl.value = content;
 
-            // 关键修复：即使是 silent 模式，也需要同步 widget.value 和 node.widgets[].value
-            // 否则后续 getInputValue 会读取到旧值
+            // 關鍵修復：即使是 silent 模式，也需要同步 widget.value 和 node.widgets[].value
+            // 否則後續 getInputValue 會讀取到舊值
             if (widget.value !== undefined) {
                 widget.value = content;
             }
@@ -195,12 +213,12 @@ function setInputValue(widget, content, options = {}) {
             return true;
         }
 
-        // comfy-markdown或Tiptap/ProseMirror编辑器
+        // comfy-markdown或Tiptap/ProseMirror編輯器
         if (inputEl.classList.contains('comfy-markdown') ||
             inputEl.classList.contains('tiptap') ||
             inputEl.classList.contains('ProseMirror')) {
 
-            // 对于comfy-markdown，找到内部编辑器
+            // 對於comfy-markdown，找到內部編輯器
             let targetEl = inputEl;
             if (inputEl.classList.contains('comfy-markdown')) {
                 const editorEl = inputEl.querySelector('.tiptap, .ProseMirror');
@@ -209,7 +227,7 @@ function setInputValue(widget, content, options = {}) {
                 }
             }
 
-            // 设置textContent/innerHTML
+            // 設定textContent/innerHTML
             if (targetEl.isContentEditable || targetEl.getAttribute('contenteditable') === 'true') {
                 if (useHtml) {
                     targetEl.innerHTML = content;
@@ -220,18 +238,18 @@ function setInputValue(widget, content, options = {}) {
                 targetEl.innerHTML = content;
             }
 
-            // 触发输入事件（静默模式下跳过）
+            // 觸發輸入事件（靜默模式下跳過）
             if (!silent) {
                 targetEl.dispatchEvent(new Event('input', { bubbles: true }));
                 targetEl.dispatchEvent(new Event('change', { bubbles: true }));
             }
 
-            // 同时更新widget.value（无论是否 silent 都需要同步）
+            // 同時更新widget.value（無論是否 silent 都需要同步）
             if (widget.value !== undefined) {
                 widget.value = content;
             }
 
-            // 同时更新node.widgets[].value（无论是否 silent 都需要同步）
+            // 同時更新node.widgets[].value（無論是否 silent 都需要同步）
             if (widget.node && widget.node.widgets) {
                 const matchingWidget = widget.node.widgets.find(w =>
                     w.name === widget.inputId || w.name === 'text'
@@ -252,7 +270,7 @@ function setInputValue(widget, content, options = {}) {
                 inputEl.textContent = content;
             }
 
-            // 关键修复：同步 widget.value 和 node.widgets[].value
+            // 關鍵修復：同步 widget.value 和 node.widgets[].value
             if (widget.value !== undefined) {
                 widget.value = content;
             }
@@ -280,19 +298,19 @@ function setInputValue(widget, content, options = {}) {
 
         return false;
     } catch (error) {
-        logger.error(`[setInputValue] 设置失败 | 错误: ${error.message}`);
+        logger.error(`[setInputValue] 設定失敗 | 錯誤: ${error.message}`);
         return false;
     }
 }
 
-// ====================== 主类实现 ======================
+// ====================== 主類實現 ======================
 
 /**
- * 提示词小助手主类
- * 统一管理小助手的生命周期、实例和资源
+ * 提示詞小助手主類
+ * 統一管理小助手的生命週期、例項和資源
  */
 class PromptAssistant {
-    /** 存储所有小助手实例的Map集合 */
+    /** 儲存所有小助手例項的Map集合 */
     static instances = new Map();
 
     constructor() {
@@ -300,93 +318,93 @@ class PromptAssistant {
     }
 
     /**
-     * 【核心优化】统一获取助手实例的唯一键名
-     * 解决子图节点 ID 冲突及不同扫描模式下的键名不一致问题
+     * 【核心優化】統一取得助手例項的唯一鍵名
+     * 解決子圖節點 ID 衝突及不同掃描模式下的鍵名不一致問題
      */
     _getAssistantKey(node, inputId) {
         if (!node) return null;
         const graph = node.graph || app.graph;
-        // 优先顺序：graph.id (Locator ID) -> graph._workflow_id -> 'main'
+        // 優先順序：graph.id (Locator ID) -> graph._workflow_id -> 'main'
         const graphId = graph?.id || graph?._workflow_id || 'main';
         return `${graphId}_${node.id}_${inputId}`;
     }
 
-    // ---生命周期管理功能---
+    // ---生命週期管理功能---
     /**
-     * 判断功能是否被禁用
+     * 判斷功能是否被停用
      */
     areAllFeaturesDisabled() {
         return !window.FEATURES.enabled;
     }
 
     /**
-     * 初始化提示词小助手
+     * 初始化提示詞小助手
      */
     initialize() {
         if (this.initialized) return;
 
         try {
-            // 检查版本号
+            // 檢查版本號
             if (!window.PromptAssistant_Version) {
-                logger.error("初始化时未找到版本号！这可能导致UI显示异常");
+                logger.error("初始化時未找到版本號！這可能導致UI顯示異常");
             } else {
-                logger.debug(`初始化时检测到版本号: ${window.PromptAssistant_Version}`);
+                logger.debug(`初始化時檢測到版本號: ${window.PromptAssistant_Version}`);
             }
 
             // 初始化事件管理器
             EventManager.init();
 
-            // 从配置加载所有功能开关状态
+            // 從設定載入所有功能開關狀態
             FEATURES.loadSettings();
-            // 同步到 window.FEATURES 以兼容旧代码
+            // 同步到 window.FEATURES 以相容舊程式碼
             window.FEATURES.enabled = FEATURES.enabled;
 
-            // 记录总开关状态（改为调试级别）
-            logger.debug(`初始化时检测总开关状态 | 状态:${FEATURES.enabled ? "启用" : "禁用"}`);
+            // 記錄總開關狀態（改為除錯等級）
+            logger.debug(`初始化時檢測總開關狀態 | 狀態:${FEATURES.enabled ? "啟用" : "停用"}`);
 
-            // 初始化资源管理器
+            // 初始化資源管理器
             ResourceManager.init();
 
-            // 只有在总开关打开时才做完整初始化
+            // 只有在總開關開啟時才做完整初始化
             if (window.FEATURES.enabled) {
 
             }
 
             this.initialized = true;
-            logger.log("初始化完成 | 小助手已完全启动");
+            logger.log("初始化完成 | 小助手已完全啟動");
         } catch (error) {
-            logger.error(`初始化失败 | 错误: ${error.message}`);
-            // 重置状态
+            logger.error(`初始化失敗 | 錯誤: ${error.message}`);
+            // 重置狀態
             this.initialized = false;
             window.FEATURES.enabled = false;
-            // 确保清理
+            // 確保清理
             this.cleanup();
         }
     }
 
     /**
-     * 统一控制总开关功能
-     * 集中管理所有受总开关控制的服务功能
+     * 統一控制總開關功能
+     * 集中管理所有受總開關控制的服務功能
      */
     async toggleGlobalFeature(enable, force = false) {
-        // 更新状态
+        // 更新狀態
         const oldValue = window.FEATURES.enabled;
         window.FEATURES.enabled = enable;
 
-        // 状态未变化时不执行操作，除非force为true
+        // 狀態未變化時不執行操作，除非force為true
         if (!force && oldValue === enable) {
             return;
         }
 
-        // 仅当状态真正变化或强制执行时才记录日志
+        // 僅當狀態真正變化或強制執行時才記錄日誌
         if (oldValue !== enable || force === true) {
-            logger.log(`总开关 | 动作:${enable ? "启用" : "禁用"}`);
+            logger.log(`總開關 | 動作:${enable ? "啟用" : "停用"}`);
         }
 
         try {
             if (enable) {
-                // === 启用所有服务 ===
-                // 确保管理器已初始化
+                // === 啟用所有服務 ===
+                // 確保管理器已初始化
                 if (!EventManager.initialized) {
                     EventManager.init();
                 }
@@ -395,7 +413,7 @@ class PromptAssistant {
                     ResourceManager.init();
                 }
 
-                // 1. 重置节点初始化标记，准备重新检测
+                // 1. 重置節點初始化標記，準備重新檢測
                 if (app.canvas && app.canvas.graph) {
                     const nodes = app.canvas.graph._nodes || [];
                     nodes.forEach(node => {
@@ -405,12 +423,12 @@ class PromptAssistant {
                     });
                 }
 
-                // 2. 设置或恢复节点选择事件监听
+                // 2. 設定或恢復節點選擇事件監聽
                 if (app.canvas) {
-                    // 避免重复设置监听器
+                    // 避免重複設定監聽器
                     if (!app.canvas._promptAssistantSelectionHandler) {
                         app.canvas._promptAssistantSelectionHandler = function (selected_nodes) {
-                            // 当总开关关闭时，跳过所有节点处理
+                            // 當總開關關閉時，跳過所有節點處理
                             if (!window.FEATURES.enabled) {
                                 return;
                             }
@@ -420,7 +438,7 @@ class PromptAssistant {
                                     const node = app.canvas.graph.getNodeById(nodeId);
                                     if (!node) return;
 
-                                    // 初始化未初始化的节点
+                                    // 初始化未初始化的節點
                                     if (!node._promptAssistantInitialized) {
                                         node._promptAssistantInitialized = true;
                                         this.checkAndSetupNode(node);
@@ -430,20 +448,20 @@ class PromptAssistant {
                         }.bind(this);
                     }
 
-                    // 保存当前监听器并设置新的
+                    // 儲存目前監聽器並設定新的
                     if (app.canvas.onSelectionChange && app.canvas.onSelectionChange !== app.canvas._promptAssistantSelectionHandler) {
                         app.canvas._originalSelectionChange = app.canvas.onSelectionChange;
                     }
 
                     app.canvas.onSelectionChange = app.canvas._promptAssistantSelectionHandler;
 
-                    // 3. 如果开启了自动创建，立即扫描所有有效节点
+                    // 3. 如果開啟了自動建立，立即掃描所有有效節點
                     const creationMode = app.ui.settings.getSettingValue("PromptAssistant.Settings.CreationMode") || "auto";
                     if (creationMode === "auto") {
                         const nodes = app.canvas.graph._nodes || [];
                         nodes.forEach(node => {
                             if (node && !node._promptAssistantInitialized) {
-                                // 避免在扫描过程中重复处理
+                                // 避免在掃描過程中重複處理
                                 node._promptAssistantInitialized = true;
                                 this.checkAndSetupNode(node);
                             }
@@ -451,13 +469,13 @@ class PromptAssistant {
                     }
                 }
             } else {
-                // === 禁用所有服务 ===
+                // === 停用所有服務 ===
 
-                // 1. 计数并清理所有实例
+                // 1. 計數並清理所有例項
                 const instanceCount = PromptAssistant.instances.size;
                 this.cleanup(null, true);
 
-                // 2. 恢复原始节点选择事件监听
+                // 2. 恢復原始節點選擇事件監聽
                 if (app.canvas) {
                     if (app.canvas._originalSelectionChange) {
                         app.canvas.onSelectionChange = app.canvas._originalSelectionChange;
@@ -467,27 +485,27 @@ class PromptAssistant {
                 }
             }
 
-            // 按钮可见性更新在features中单独处理
+            // 按鈕可見性更新在features中單獨處理
             window.FEATURES.updateButtonsVisibility();
 
 
         } catch (error) {
-            logger.error(`总开关操作失败 | 错误: ${error.message}`);
-            // 恢复原始状态
+            logger.error(`總開關操作失敗 | 錯誤: ${error.message}`);
+            // 恢復原始狀態
             window.FEATURES.enabled = oldValue;
         }
     }
 
-    // ---资源管理功能---
+    // ---資源管理功能---
     /**
-     * 清理所有资源
+     * 清理所有資源
      */
     cleanup(nodeId = null, silent = false) {
-        // 如果正在切换工作流，则只清理UI实例，不删除缓存
+        // 如果正在切換工作流，則只清理UI例項，不刪除快取
         if (window.PROMPT_ASSISTANT_WORKFLOW_SWITCHING) {
-            // 简化日志：工作流切换期间不逐条打印节点清理日志，避免高频刷屏
-            // 如需排查问题，可将下行改回 debug 单条输出
-            // if (nodeId !== null) { logger.debug(`[清理跳过] 正在切换工作流，仅清理提示词小助手UI，节点ID: ${nodeId}`); }
+            // 簡化日誌：工作流切換期間不逐條列印節點清理日誌，避免高頻刷屏
+            // 如需排查問題，可將下行改回 debug 單條輸出
+            // if (nodeId !== null) { logger.debug(`[清理跳過] 正在切換工作流，僅清理提示詞小助手UI，節點ID: ${nodeId}`); }
 
             const keysToDelete = Array.from(PromptAssistant.instances.keys())
                 .filter(key => nodeId === null || key.startsWith(`${String(nodeId)}_`));
@@ -495,48 +513,48 @@ class PromptAssistant {
             keysToDelete.forEach(key => {
                 const instance = PromptAssistant.getInstance(key);
                 if (instance) {
-                    this._cleanupInstance(instance, key, false); // false表示从实例集合中移除
+                    this._cleanupInstance(instance, key, false); // false表示從例項集合中移除
                 }
             });
 
-            // 如果是全局清理，清空实例集合
+            // 如果是全域性清理，清空例項集合
             if (nodeId === null) {
                 PromptAssistant.instances.clear();
             }
             return;
         }
 
-        // 检查Id是否有效
+        // 檢查Id是否有效
         if (nodeId !== null && nodeId !== undefined) {
-            // 确保nodeId是字符串类型，便于后续比较
+            // 確保nodeId是字串型別，便於後續比較
             const searchId = String(nodeId);
 
-            // 获取所有匹配的实例键
-            // 逻辑：匹配精确键 (graphId_nodeId_inputId) 或者以 nodeId_ 开头的旧键，或者包含 _nodeId_ 的全量键
+            // 取得所有匹配的例項鍵
+            // 邏輯：匹配精確鍵 (graphId_nodeId_inputId) 或者以 nodeId_ 開頭的舊鍵，或者包含 _nodeId_ 的全量鍵
             const keysToDelete = Array.from(PromptAssistant.instances.keys())
                 .filter(key => {
-                    // 1. 精确匹配（如果传入的是 assistantKey）
+                    // 1. 精確匹配（如果傳入的是 assistantKey）
                     if (key === searchId) return true;
-                    // 2. 匹配 nodeId (旧格式)
+                    // 2. 匹配 nodeId (舊格式)
                     if (key.startsWith(`${searchId}_`)) return true;
-                    // 3. 匹配带 graphId 前缀的格式 (graphId_nodeId_inputId)
+                    // 3. 匹配帶 graphId 字首的格式 (graphId_nodeId_inputId)
                     const parts = key.split('_');
                     return parts.length >= 2 && parts[1] === searchId;
                 });
 
-            // 如果有实例需要清理
+            // 如果有例項需要清理
             if (keysToDelete.length > 0) {
                 let historyCount = 0;
                 let tagCount = 0;
                 let instanceNames = [];
 
                 try {
-                    // 统计并清理历史记录
+                    // 統計並清理歷史記錄
                     const allHistory = HistoryCacheService.getAllHistory();
                     historyCount = allHistory.filter(item => item.node_id === nodeId).length;
                     HistoryCacheService.clearNodeHistory(nodeId);
 
-                    // 统计并清理标签缓存
+                    // 統計並清理標籤快取
                     keysToDelete.forEach(key => {
                         const instance = PromptAssistant.getInstance(key);
                         if (instance && instance.inputId) {
@@ -547,7 +565,7 @@ class PromptAssistant {
                         }
                     });
 
-                    // 清理实例
+                    // 清理例項
                     keysToDelete.forEach(key => {
                         const instance = PromptAssistant.getInstance(key);
                         if (instance) {
@@ -557,23 +575,23 @@ class PromptAssistant {
                     });
 
                     if (!silent) {
-                        // 获取当前剩余的统计信息
+                        // 取得目前剩餘的統計資訊
                         const remainingInstances = PromptAssistant.instances.size;
-                        // 获取标签缓存统计
+                        // 取得標籤快取統計
                         const tagStats = TagCacheService.getTagStats();
                         const remainingTags = tagStats.total;
                         const remainingHistory = HistoryCacheService.getAllHistory().length;
 
-                        logger.log(`[清理汇总] 节点ID: ${nodeId} | 清理实例: ${instanceNames.join(', ')} | 历史记录清理: ${historyCount}条 | 标签缓存清理: ${tagCount}个`);
+                        logger.log(`[清理彙總] 節點ID: ${nodeId} | 清理例項: ${instanceNames.join(', ')} | 歷史記錄清理: ${historyCount}條 | 標籤快取清理: ${tagCount}個`);
                     }
                 } catch (error) {
-                    logger.error(`[节点清理] 失败 | 节点ID: ${nodeId} | 错误: ${error.message}`);
+                    logger.error(`[節點清理] 失敗 | 節點ID: ${nodeId} | 錯誤: ${error.message}`);
                 }
             }
             return;
         }
 
-        // 清理所有实例和历史
+        // 清理所有例項和歷史
         const beforeCleanupSize = PromptAssistant.instances.size;
         if (beforeCleanupSize > 0) {
             let totalHistoryCount = 0;
@@ -581,19 +599,19 @@ class PromptAssistant {
             let allInstanceNames = [];
 
             try {
-                // 统计并清理所有历史记录
+                // 統計並清理所有歷史記錄
                 const allHistory = HistoryCacheService.getAllHistory();
                 totalHistoryCount = allHistory.length;
                 HistoryCacheService.clearAllHistory();
 
-                // 统计标签缓存
+                // 統計標籤快取
                 const tagStats = TagCacheService.getTagStats();
                 totalTagCount = tagStats.total;
 
-                // 清理所有标签缓存
+                // 清理所有標籤快取
                 TagCacheService.clearAllTagCache();
 
-                // 清理所有实例
+                // 清理所有例項
                 for (const [key, instance] of PromptAssistant.instances) {
                     if (instance) {
                         allInstanceNames.push(instance.inputId || key);
@@ -601,25 +619,25 @@ class PromptAssistant {
                     }
                 }
 
-                // 清空实例集合
+                // 清空例項集合
                 PromptAssistant.instances.clear();
 
                 if (!silent) {
-                    logger.log(`[全局清理] 实例: ${allInstanceNames.join(', ')} | 历史: ${totalHistoryCount}条 | 标签: ${totalTagCount}个`);
-                    logger.log(`[剩余统计] 小助手实例: 0个 | 标签缓存: 0个 | 节点历史缓存: 0条`);
+                    logger.log(`[全域性清理] 例項: ${allInstanceNames.join(', ')} | 歷史: ${totalHistoryCount}條 | 標籤: ${totalTagCount}個`);
+                    logger.log(`[剩餘統計] 小助手例項: 0個 | 標籤快取: 0個 | 節點歷史快取: 0條`);
                 }
             } catch (error) {
-                logger.error(`[全局清理] 失败 | 错误: ${error.message}`);
+                logger.error(`[全域性清理] 失敗 | 錯誤: ${error.message}`);
             }
         }
     }
 
-    // ---节点类型检测工具---
+    // ---節點型別檢測工具---
 
     /**
-     * 检查节点是否为使用comfy-markdown的节点
+     * 檢查節點是否為使用comfy-markdown的節點
      * 包括 Note、MarkdownNote、PreviewTextNode 等
-     * @param {object} node - 节点对象
+     * @param {object} node - 節點物件
      * @returns {boolean}
      */
     _isMarkdownNode(node) {
@@ -631,25 +649,25 @@ class PromptAssistant {
         const typeLower = node.type.toLowerCase();
         return typeLower.includes('markdown') ||
             (typeLower.includes('preview') && typeLower.includes('text')) ||
-            typeLower.includes('subgraph'); // 增加对子图的基础判定支持
+            typeLower.includes('subgraph'); // 增加對子圖的基礎判定支援
     }
 
     /**
-     * 检查节点是否为子图节点 (Subgraph)
-     * 子图节点的类型名为 UUID 格式
-     * @param {object} node - 节点对象
+     * 檢查節點是否為子圖節點 (Subgraph)
+     * 子圖節點的型別名為 UUID 格式
+     * @param {object} node - 節點物件
      * @returns {boolean}
      */
     _isSubgraphNode(node) {
         if (!node || !node.type) return false;
-        // UUID 格式：8-4-4-4-12 字符
+        // UUID 格式：8-4-4-4-12 字元
         return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(node.type);
     }
 
-    // ---实例管理功能---
+    // ---例項管理功能---
     /**
-     * 检查节点是否有效
-     * Vue mode下Note/MarkdownNote/Subgraph节点需要特殊处理
+     * 檢查節點是否有效
+     * Vue mode下Note/MarkdownNote/Subgraph節點需要特殊處理
      */
     static isValidNode(node) {
         if (!node || typeof node.id === 'undefined' || node.id === -1) {
@@ -660,19 +678,19 @@ class PromptAssistant {
             return false;
         }
 
-        // Vue mode下的特殊节点类型（可能没有标准widgets属性）
+        // Vue mode下的特殊節點型別（可能沒有標準widgets屬性）
         const isVueMode = typeof LiteGraph !== 'undefined' && LiteGraph.vueNodesMode === true;
         const vueSpecialNodeTypes = ['Note', 'MarkdownNote', 'PreviewAny', 'PreviewTextNode'];
 
-        // 检查是否为markdown类型节点
+        // 檢查是否為markdown型別節點
         const isMarkdownNode = vueSpecialNodeTypes.includes(node.type) ||
             (node.type && node.type.toLowerCase().includes('markdown')) ||
             (node.type && node.type.toLowerCase().includes('preview') && node.type.toLowerCase().includes('text'));
 
-        // 检查是否为子图节点
-        // 1. UUID 格式类型名 (Node 2.0 动态创建)
+        // 檢查是否為子圖節點
+        // 1. UUID 格式型別名 (Node 2.0 動態建立)
         const isUUIDType = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(node.type);
-        // 2. 原生 Subgraph 关键字或 workflow/ 前缀
+        // 2. 原生 Subgraph 關鍵字或 workflow/ 字首
         const isSubgraphType = node.type === 'Subgraph' ||
             node.type.startsWith('workflow/') ||
             (node.constructor && node.constructor.name === 'Subgraph');
@@ -686,12 +704,12 @@ class PromptAssistant {
         if (!valid) {
             // logger.debug(`[isValidNode] Fallback check: ${node.type}`);
         }
-        // 标准检查：需要有widgets属性
+        // 標準檢查：需要有widgets屬性
         return valid;
     }
 
     /**
-     * 添加实例到管理器
+     * 新增例項到管理器
      */
     static addInstance(nodeId, widget) {
         if (nodeId != null && widget != null) {
@@ -702,7 +720,7 @@ class PromptAssistant {
     }
 
     /**
-     * 获取实例
+     * 取得例項
      */
     static getInstance(key) {
         if (key == null) return null;
@@ -710,7 +728,7 @@ class PromptAssistant {
     }
 
     /**
-     * 检查实例是否存在
+     * 檢查例項是否存在
      */
     static hasInstance(key) {
         if (key == null) return false;
@@ -718,11 +736,11 @@ class PromptAssistant {
     }
 
     /**
-     * 检查节点并设置小助手
-     * 查找节点中的有效输入控件并创建小助手
+     * 檢查節點並設定小助手
+     * 查詢節點中的有效輸入控制元件並建立小助手
      */
     checkAndSetupNode(node) {
-        // 快速检查
+        // 快速檢查
         if (!window.FEATURES.enabled || !node) return;
 
         const isVueMode = LiteGraph.vueNodesMode === true;
@@ -731,7 +749,7 @@ class PromptAssistant {
 
 
 
-        // Vue mode下特殊节点（Note/Markdown/Subgraph）即使没有 LiteGraph widgets 也是有效的
+        // Vue mode下特殊節點（Note/Markdown/Subgraph）即使沒有 LiteGraph widgets 也是有效的
         if (!node.widgets) {
 
             if (isVueMode && PromptAssistant.isValidNode(node)) {
@@ -740,14 +758,14 @@ class PromptAssistant {
             return;
         }
 
-        // 后续检查：如果虽然有 widgets 但不是我们识别的有效节点，也回退处理
+        // 後續檢查：如果雖然有 widgets 但不是我們識別的有效節點，也退回處理
         const isValid = PromptAssistant.isValidNode(node);
         if (!isValid) {
 
             return;
         }
 
-        // 获取所有有效的输入控件
+        // 取得所有有效的輸入控制元件
         const validInputs = node.widgets.filter(widget => {
             if (!widget.node) widget.node = node;
             const isValidInput = UIToolkit.isValidInput(widget, { debug: false, node: node });
@@ -758,100 +776,100 @@ class PromptAssistant {
 
 
         if (validInputs.length === 0) {
-            // 非目标节点类型（如 LoadImage）没有文本控件是正常的，使用 debug 级别
-            logger.debug(`[checkAndSetupNode] 节点无有效控件 | ID: ${node.id} | 类型: ${node.type}`);
+            // 非目標節點型別（如 LoadImage）沒有文字控制元件是正常的，使用 debug 等級
+            logger.debug(`[checkAndSetupNode] 節點無有效控制元件 | ID: ${node.id} | 型別: ${node.type}`);
 
-            // Vue mode下节点可能暂时没有识别到 LiteGraph 控件，强制回退到 DOM 扫描模式
+            // Vue mode下節點可能暫時沒有識別到 LiteGraph 控制元件，強制退回到 DOM 掃描模式
             if (isVueMode && isValid) {
                 this._handleVueDomScanNode(node);
             }
             return;
         }
 
-        // 为每个有效控件创建小助手
+        // 為每個有效控制元件建立小助手
         validInputs.forEach((inputWidget, widgetIndex) => {
             const inputId = inputWidget.name || inputWidget.id;
 
-            // --- 核心修复：多图支持的唯一键 ---
+            // --- 核心修復：多圖支援的唯一鍵 ---
             let assistantKey = this._getAssistantKey(node, inputId);
 
-            // 检查是否存在同名的输入框，如果存在则使用索引或 DOM 元素的唯一标识
+            // 檢查是否存在同名的輸入框，如果存在則使用索引或 DOM 元素的唯一標識
             const sameNameWidgets = validInputs.filter(w => (w.name || w.id) === inputId);
             if (sameNameWidgets.length > 1) {
-                // 多个同名输入框，使用索引或输入框元素的内存地址作为唯一标识
+                // 多個同名輸入框，使用索引或輸入框元素的記憶體地址作為唯一標識
                 const inputEl = inputWidget.inputEl || inputWidget.element;
                 if (inputEl) {
-                    // 为输入框元素添加唯一标识
+                    // 為輸入框元素新增唯一標識
                     if (!inputEl.dataset.promptAssistantUniqueId) {
                         inputEl.dataset.promptAssistantUniqueId = `${graphId}_${node.id}_${inputId}_${widgetIndex}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
                     }
                     assistantKey = inputEl.dataset.promptAssistantUniqueId;
                 } else {
-                    // 降级方案：使用索引
+                    // 降級方案：使用索引
                     assistantKey = `${graphId}_${node.id}_${inputId}_${widgetIndex}`;
                 }
             }
 
-            // 检查实例是否已存在
+            // 檢查例項是否已存在
             if (PromptAssistant.hasInstance(assistantKey)) {
-                // 如果实例存在，检查输入控件是否已更新，或者 UI 元素是否已丢失
+                // 如果例項存在，檢查輸入控制元件是否已更新，或者 UI 元素是否已丟失
                 const instance = PromptAssistant.getInstance(assistantKey);
                 const currentInputEl = inputWidget.inputEl;
                 const instanceInputEl = instance?.text_element;
                 const instanceUIEl = instance?.element;
 
-                // 检查 UI 元素是否仍然在 DOM 中
+                // 檢查 UI 元素是否仍然在 DOM 中
                 const isVueMode = nodeMountService.isVueNodesMode();
                 const nodeContainer = isVueMode ? document.querySelector(`[data-node-id="${node.id}"]`) : null;
                 const isUIPresent = isVueMode ? nodeContainer?.contains(instanceUIEl) : document.body.contains(instanceUIEl);
 
-                // --- 修复：处理挂载竞争状态 ---
-                // 如果 UI 元素丢失，或者输入元素引用变化且原元素已移除，则清理并重建
-                // 增加 _isMounting 标记检查，避免异步挂载期间被误判为丢失
+                // --- 修復：處理掛載競爭狀態 ---
+                // 如果 UI 元素丟失，或者輸入元素引用變化且原元素已移除，則清理並重建
+                // 增加 _isMounting 標記檢查，避免非同步掛載期間被誤判為丟失
                 if (!instanceUIEl || (!isUIPresent && !instance._isMounting)) {
-                    logger.debug(() => `[checkAndSetupNode] UI 元素已丢失，清理实例以触发重建 | 节点ID: ${node.id} | 键: ${assistantKey}`);
-                    // 传入完整的 assistantKey 以确保精确清理
+                    logger.debug(() => `[checkAndSetupNode] UI 元素已丟失，清理例項以觸發重建 | 節點ID: ${node.id} | 鍵: ${assistantKey}`);
+                    // 傳入完整的 assistantKey 以確保精確清理
                     this.cleanup(assistantKey);
                 } else if (!isUIPresent && instance._isMounting) {
-                    // 正在挂载中，跳过
+                    // 正在掛載中，跳過
                     return;
                 } else if (instanceInputEl && currentInputEl && instanceInputEl !== currentInputEl) {
-                    // 进一步检查：确保确实需要重建（避免误判）
-                    // 如果当前元素已经从 DOM 中移除，才需要清理
+                    // 進一步檢查：確保確實需要重建（避免誤判）
+                    // 如果目前元素已經從 DOM 中移除，才需要清理
                     if (!document.body.contains(instanceInputEl)) {
-                        logger.debug(() => `[checkAndSetupNode] 输入元素已失效，清理实例 | 节点ID: ${node.id}`);
+                        logger.debug(() => `[checkAndSetupNode] 輸入元素已失效，清理例項 | 節點ID: ${node.id}`);
                         this.cleanup(node.id);
                     } else {
                         return;
                     }
                 } else {
-                    // 实例存在且一切正常，跳过
+                    // 例項存在且一切正常，跳過
                     return;
                 }
             }
 
-            // 再次检查总开关状态，确保在创建过程中没有被禁用
+            // 再次檢查總開關狀態，確保在建立過程中沒有被停用
             if (!window.FEATURES.enabled) {
                 return;
             }
 
-            // 【防重复挂载检查】在创建前检查 inputEl 是否已被其他实例挂载
+            // 【防重複掛載檢查】在建立前檢查 inputEl 是否已被其他例項掛載
             const inputEl = inputWidget.inputEl || inputWidget.element;
             if (inputEl && inputEl._promptAssistantMounted) {
                 return;
             }
 
-            // 创建小助手实例
+            // 建立小助手例項
             const assistant = this.setupNodeAssistant(node, inputWidget, assistantKey);
             if (assistant) {
-                logger.debugSample(() => `[小助手] 创建实例 | 节点:${node.id} | 控件:${inputId} | 索引:${widgetIndex}`);
+                logger.debugSample(() => `[小助手] 建立例項 | 節點:${node.id} | 控制元件:${inputId} | 索引:${widgetIndex}`);
             }
         });
     }
 
     /**
- * Vue mode 下对特殊或动态节点（Note/Subgraph等）的 DOM 扫描处理
- * 当 LiteGraph widgets 尚未就绪时，直接从 DOM 中扫描 textarea 并挂载
+ * Vue mode 下對特殊或動態節點（Note/Subgraph等）的 DOM 掃描處理
+ * 當 LiteGraph widgets 尚未就緒時，直接從 DOM 中掃描 textarea 並掛載
  */
     _handleVueDomScanNode(node) {
         if (!node) return;
@@ -861,45 +879,45 @@ class PromptAssistant {
 
         // logger.debug(`[_handleVueDomScanNode] Scanning: ${node.type}`);
 
-        // 仅处理我们识别的有效节点
+        // 僅處理我們識別的有效節點
         if (!isMarkdown && !isSubgraph) return;
 
         const nodeId = node.id;
 
-        // 使用 NodeMountService 提供的逻辑，在 DOM 容器中查找所有潜在的输入框
+        // 使用 NodeMountService 提供的邏輯，在 DOM 容器中查詢所有潛在的輸入框
         const nodeContainer = document.querySelector(`[data-node-id="${nodeId}"]`);
         if (!nodeContainer) {
-            // 如果容器还没渲染，则启动一次带重试的单次挂载尝试（针对主要输入框）
+            // 如果容器還沒渲染，則啟動一次帶重試的單次掛載嘗試（針對主要輸入框）
             if (isMarkdown) {
                 this._retryDomScan(node, 'text');
             }
             return;
         }
 
-        // 查找所有 textarea（优先找 PrimeVue 的 .p-textarea）
+        // 查詢所有 textarea（優先找 PrimeVue 的 .p-textarea）
         const primeTextareas = Array.from(nodeContainer.querySelectorAll('textarea.p-textarea'));
         const textareas = primeTextareas.length > 0 ? primeTextareas : Array.from(nodeContainer.querySelectorAll('textarea'));
 
         if (textareas.length === 0) {
-            // 可能是 TipTap 编辑器（针对 Note 节点）
+            // 可能是 TipTap 編輯器（針對 Note 節點）
             const editor = nodeContainer.querySelector('.tiptap') || nodeContainer.querySelector('.ProseMirror');
-            // logger.debug(`[Vue扫描] 节点无文本框 | ID: ${node.id}`);
+            // logger.debug(`[Vue掃描] 節點無文字框 | ID: ${node.id}`);
             if (editor) {
                 this._mountDomAssistant(node, editor, 'text', 0);
             }
             return;
         }
 
-        // 遍历所有找到的 textarea 并尝试挂载
+        // 遍歷所有找到的 textarea 並嘗試掛載
         textareas.forEach((el, index) => {
-            // 生成 Key：对于 Note 节点通常只有一个，对于子图有多个
+            // 生成 Key：對於 Note 節點通常只有一個，對於子圖有多個
             const inputId = textareas.length === 1 ? 'text' : `input_${index}`;
             this._mountDomAssistant(node, el, inputId, index);
         });
     }
 
     /**
-     * 执行实际的 DOM 挂载
+     * 執行實際的 DOM 掛載
      */
     _mountDomAssistant(node, element, inputId, index) {
         const assistantKey = this._getAssistantKey(node, inputId);
@@ -913,23 +931,23 @@ class PromptAssistant {
                 return;
             }
 
-            // 实例存在但 UI 丢失，清理旧实例以便重建
-            logger.debug(() => `[_mountDomAssistant] 检测到孤立实例，清理重建 | 节点ID: ${node.id}`);
+            // 例項存在但 UI 丟失，清理舊例項以便重建
+            logger.debug(() => `[_mountDomAssistant] 檢測到孤立例項，清理重建 | 節點ID: ${node.id}`);
             this.cleanup(node.id);
         }
 
-        // 检查元素是否已被挂载 (基于 DOM 属性判断)
+        // 檢查元素是否已被掛載 (基於 DOM 屬性判斷)
         if (element._promptAssistantMounted) {
-            // 如果属性还在但实例在 Map 中没了，或者 UI 确实不可见了，应该允许重新挂载
-            // 这里我们保持原样，通过上面的 cleanup 保证一致性
+            // 如果屬性還在但例項在 Map 中沒了，或者 UI 確實不可見了，應該允許重新掛載
+            // 這裡我們保持原樣，透過上面的 cleanup 保證一致性
             return;
         }
 
-        // 创建虚拟 widget
+        // 建立虛擬 widget
         const virtualWidget = {
             name: inputId, id: inputId, type: 'textarea',
             inputEl: element, element: element, node: node,
-            _domIndex: index // 记录 DOM 索引
+            _domIndex: index // 記錄 DOM 索引
         };
 
         const nodeInfo = {
@@ -944,12 +962,12 @@ class PromptAssistant {
         const assistant = this.createAssistant(node, inputId, virtualWidget, nodeInfo, assistantKey);
         if (assistant) {
             this.showAssistantUI(assistant);
-            // logger.debugSample(() => `[DOM扫描] ${node.type}节点挂载成功 | ID: ${node.id} | Key: ${assistantKey}`);
+            // logger.debugSample(() => `[DOM掃描] ${node.type}節點掛載成功 | ID: ${node.id} | Key: ${assistantKey}`);
         }
     }
 
     /**
-     * 针对初始 DOM 未就绪的情况进行一次带重试的扫描
+     * 針對初始 DOM 未就緒的情況進行一次帶重試的掃描
      */
     _retryDomScan(node, inputId) {
         const widgetStub = { name: inputId, node: node };
@@ -962,15 +980,15 @@ class PromptAssistant {
     }
 
     /**
-     * 为节点设置小助手
-     * 创建小助手实例并初始化显示状态
+     * 為節點設定小助手
+     * 建立小助手例項並初始化顯示狀態
      */
     setupNodeAssistant(node, inputWidget, assistantKey = null) {
 
 
-        // 简化参数检查
+        // 簡化引數檢查
         if (!node || !inputWidget) {
-            logger.error(`[setupNodeAssistant] 参数无效 | node: ${!!node} | inputWidget: ${!!inputWidget}`);
+            logger.error(`[setupNodeAssistant] 引數無效 | node: ${!!node} | inputWidget: ${!!inputWidget}`);
             return null;
         }
 
@@ -982,7 +1000,7 @@ class PromptAssistant {
 
 
 
-            // 简化节点信息
+            // 簡化節點資訊
             const nodeInfo = {
                 workflow_id: app.graph?._workflow_id || 'unknown',
                 nodeType: node.type,
@@ -991,7 +1009,7 @@ class PromptAssistant {
                 isVueMode: isVueMode
             };
 
-            // 处理inputWidget的inputEl引用
+            // 處理inputWidget的inputEl引用
             let processedWidget = inputWidget;
             if (isNoteNode) {
                 const inputEl = inputWidget.element || inputWidget.inputEl;
@@ -1001,7 +1019,7 @@ class PromptAssistant {
                     _needsDelayedTextareaLookup: isVueMode && !inputEl
                 };
             }
-            // 补充注入查找到的真实 textarea (解决 Litegraph 下 PromotedWidgetView 获取不到 inputEl 导致中止的问题)
+            // 補充注入查詢到的真實 textarea (解決 Litegraph 下 PromotedWidgetView 取得不到 inputEl 導致中止的問題)
             const mountContainer = nodeMountService.findMountContainer(node, inputWidget);
             if (mountContainer && mountContainer.textarea) {
                 processedWidget = Object.create(processedWidget);
@@ -1009,7 +1027,7 @@ class PromptAssistant {
                 processedWidget.element = mountContainer.textarea;
             }
 
-            // 创建小助手实例
+            // 建立小助手例項
 
             const assistant = this.createAssistant(
                 node,
@@ -1021,8 +1039,8 @@ class PromptAssistant {
 
             if (assistant) {
 
-                // 初始化显示状态
-                // 初始化显示状态
+                // 初始化顯示狀態
+                // 初始化顯示狀態
                 this.showAssistantUI(assistant);
                 return assistant;
             } else {
@@ -1031,48 +1049,48 @@ class PromptAssistant {
 
             return null;
         } catch (error) {
-            logger.error(`[setupNodeAssistant] ❌ 异常 | 节点: ${node.id} | 错误:`, error);
-            logger.error(`创建小助手失败 | 节点ID: ${node.id} | 原因: ${error.message}`);
+            logger.error(`[setupNodeAssistant] ❌ 異常 | 節點: ${node.id} | 錯誤:`, error);
+            logger.error(`建立小助手失敗 | 節點ID: ${node.id} | 原因: ${error.message}`);
             return null;
         }
     }
 
     /**
-     * 创建小助手实例
-     * 根据节点和输入控件构建小助手对象并初始化UI
+     * 建立小助手例項
+     * 根據節點和輸入控制元件構建小助手物件並初始化UI
      */
     createAssistant(node, inputId, inputWidget, nodeInfo = {}, assistantKey = null) {
 
 
-        // 简化前置检查
+        // 簡化前置檢查
         if (!window.FEATURES.enabled || !node || !inputId || !inputWidget) {
-            logger.error(`[createAssistant] ❌ 前置检查失败 | enabled: ${window.FEATURES.enabled} | node: ${!!node} | inputId: ${inputId} | inputWidget: ${!!inputWidget}`);
+            logger.error(`[createAssistant] ❌ 前置檢查失敗 | enabled: ${window.FEATURES.enabled} | node: ${!!node} | inputId: ${inputId} | inputWidget: ${!!inputWidget}`);
             return null;
         }
 
 
-        // 确保widget设置了node引用
+        // 確保widget設定了node引用
         if (!inputWidget.node) {
             inputWidget.node = node;
         }
 
-        // 验证是否为有效输入
+        // 驗證是否為有效輸入
 
         if (!UIToolkit.isValidInput(inputWidget, { node: node })) {
-            console.warn(`[createAssistant] ⚠️ 输入无效 | 节点: ${node?.id} | 控件: ${inputId}`);
+            console.warn(`[createAssistant] ⚠️ 輸入無效 | 節點: ${node?.id} | 控制元件: ${inputId}`);
             return null;
         }
 
 
-        // 获取输入元素
+        // 取得輸入元素
         let inputEl = inputWidget.inputEl || inputWidget.element;
         const isVueMode = typeof LiteGraph !== 'undefined' && LiteGraph.vueNodesMode === true;
 
 
 
-        // 非Vue mode下，inputEl必须存在
+        // 非Vue mode下，inputEl必須存在
         if (!inputEl && !isVueMode) {
-            logger.error(`[createAssistant] ❌ 非Vue模式下inputEl不存在 | 节点: ${node?.id}`);
+            logger.error(`[createAssistant] ❌ 非Vue模式下inputEl不存在 | 節點: ${node?.id}`);
             return null;
         }
 
@@ -1081,7 +1099,7 @@ class PromptAssistant {
 
 
 
-        // 检查是否已存在实例
+        // 檢查是否已存在例項
         if (PromptAssistant.hasInstance(widgetKey)) {
 
             return PromptAssistant.getInstance(widgetKey);
@@ -1089,7 +1107,7 @@ class PromptAssistant {
 
 
 
-        // 创建小助手对象
+        // 建立小助手物件
         const widget = {
             type: "prompt_assistant",
             name: inputId,
@@ -1100,7 +1118,7 @@ class PromptAssistant {
             text_element: inputEl,
             inputEl: inputEl,
             isDestroyed: false,
-            _isMounting: true, // 标记挂载中状态
+            _isMounting: true, // 標記掛載中狀態
             nodeInfo: {
                 ...nodeInfo,
                 nodeId: nodeId,
@@ -1108,19 +1126,19 @@ class PromptAssistant {
                 isVueMode: isVueMode
             },
             isTransitioning: false,
-            // 保存初始节点引用作为后备（Vue Node 2.0 子图切换场景）
+            // 儲存初始節點引用作為後備（Vue Node 2.0 子圖切換場景）
             _initialNode: node
         };
 
-        // 动态获取节点的 getter，避免持有已删除节点的引用
-        // 【修复】优先从 graph 获取，失败时回退到初始引用（解决子图切换时画布未同步问题）
+        // 動態取得節點的 getter，避免持有已刪除節點的引用
+        // 【修復】優先從 graph 取得，失敗時退回到初始引用（解決子圖切換時畫布未同步問題）
         Object.defineProperty(widget, 'node', {
             get() {
                 if (this.isDestroyed) return null;
-                // 优先从当前画布 graph 动态获取
+                // 優先從目前畫布 graph 動態取得
                 const graphNode = app.canvas?.graph?._nodes_by_id?.[this.nodeId];
                 if (graphNode) return graphNode;
-                // 回退：使用初始节点引用（如果仍有效）
+                // 退回：使用初始節點引用（如果仍有效）
                 if (this._initialNode && this._initialNode.id === this.nodeId) {
                     return this._initialNode;
                 }
@@ -1131,7 +1149,7 @@ class PromptAssistant {
 
 
 
-        // 创建全局输入框映射
+        // 建立全域性輸入框對映
         if (!window.PromptAssistantInputWidgetMap) {
             window.PromptAssistantInputWidgetMap = {};
         }
@@ -1143,14 +1161,14 @@ class PromptAssistant {
 
 
 
-        // 创建UI并添加到实例集合
+        // 建立UI並新增到例項集合
         this.createAssistantUI(widget, inputWidget);
 
         PromptAssistant.addInstance(widgetKey, widget);
 
 
 
-        // 初始化绑定
+        // 初始化繫結
         if (inputEl) {
             this._initializeInputElBindings(widget, inputWidget, node, inputId, nodeInfo);
         } else {
@@ -1162,22 +1180,22 @@ class PromptAssistant {
     }
 
     /**
-     * 初始化inputEl相关的事件绑定
-     * 在传统模式下立即调用，Vue mode下在找到textarea后调用
+     * 初始化inputEl相關的事件繫結
+     * 在傳統模式下立即呼叫，Vue mode下在找到textarea後呼叫
      */
     _initializeInputElBindings(widget, inputWidget, node, inputId, nodeInfo) {
         const inputEl = inputWidget.inputEl || widget.inputEl;
         if (!inputEl) {
-            logger.warn(`[_initializeInputElBindings] inputEl不存在 | 节点ID: ${node?.id}`);
+            logger.warn(`[_initializeInputElBindings] inputEl不存在 | 節點ID: ${node?.id}`);
             return;
         }
 
         const nodeId = node.id;
 
-        // 初始化撤销状态（只初始化一次，使用widget级别的标记）
+        // 初始化撤銷狀態（只初始化一次，使用widget等級的標記）
         if (!widget._undoStateInitialized) {
             const initialValue = inputEl.value || '';
-            // 如果初始值不为空，则直接添加到历史记录中，确保可以撤销回初始状态
+            // 如果初始值不為空，則直接新增到歷史記錄中，確保可以撤銷回初始狀態
             if (initialValue.trim()) {
                 HistoryCacheService.addHistoryAndUpdateUndoState(nodeId, inputId, initialValue, 'input');
             } else {
@@ -1185,27 +1203,27 @@ class PromptAssistant {
             }
             widget._undoStateInitialized = true;
         }
-        // 初始化时立即更新撤销/重做按钮状态
+        // 初始化時立即更新撤銷/重做按鈕狀態
         UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
 
-        // 检查是否已绑定事件（避免重复绑定）
-        // 【关键修复】使用 widget 级别的标记来精确控制绑定状态
-        // 确保不会因为 _eventCleanupFunctions 中包含其他清理函数（如按钮菜单）而误判
+        // 檢查是否已繫結事件（避免重複繫結）
+        // 【關鍵修復】使用 widget 等級的標記來精確控制繫結狀態
+        // 確保不會因為 _eventCleanupFunctions 中包含其他清理函式（如按鈕選單）而誤判
         if (widget._inputEventsBound) {
-            logger.debug(`[_initializeInputElBindings] 跳过绑定 | 节点ID: ${nodeId} | 原因: 已绑定`);
+            logger.debug(`[_initializeInputElBindings] 跳過繫結 | 節點ID: ${nodeId} | 原因: 已繫結`);
             return;
         }
 
-        // 如果检测到遗留标记，静默处理
+        // 如果檢測到遺留標記，靜默處理
 
         inputEl._promptAssistantBound = true;
         widget._inputEventsBound = true;
         widget._eventCleanupFunctions = widget._eventCleanupFunctions || [];
 
-        // 绑定输入框失焦事件，写入历史
-        // 使用事件管理器添加DOM事件监听
+        // 繫結輸入框失焦事件，寫入歷史
+        // 使用事件管理器新增DOM事件監聽
         const removeBlurListener = EventManager.addDOMListener(inputEl, 'blur', async () => {
-            // logger.debug(`历史写入准备｜ 原因：失焦事件触发 node_id=${node.id} input_id=${inputId}`);
+            // logger.debug(`歷史寫入準備｜ 原因：失焦事件觸發 node_id=${node.id} input_id=${inputId}`);
             HistoryCacheService.addHistory({
                 workflow_id: nodeInfo?.workflow_id || '',
                 node_id: node.id,
@@ -1214,29 +1232,29 @@ class PromptAssistant {
                 operation_type: 'input',
                 timestamp: Date.now()
             });
-            // 重置撤销状态
+            // 重置撤銷狀態
             HistoryCacheService.initUndoState(node.id, inputId, inputEl.value);
-            // 更新按钮状态
+            // 更新按鈕狀態
             UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
-            // logger.debug(`历史写入完成｜原因：输入框失焦 node_id=${node.id} input_id=${inputId}`);
+            // logger.debug(`歷史寫入完成｜原因：輸入框失焦 node_id=${node.id} input_id=${inputId}`);
         });
 
-        // 保存清理函数引用，以便后续清理
+        // 儲存清理函式引用，以便後續清理
         widget._eventCleanupFunctions = widget._eventCleanupFunctions || [];
         widget._eventCleanupFunctions.push(removeBlurListener);
 
-        // 添加输入事件监听，实时更新撤销/重做按钮状态和位置调整
+        // 新增輸入事件監聽，實時更新撤銷/重做按鈕狀態和位置調整
         const removeInputListener = EventManager.addDOMListener(inputEl, 'input', () => {
             UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
-            // 检测滚动条状态并调整位置
+            // 檢測捲軸狀態並調整位置
             this._adjustPositionForScrollbar(widget, inputEl);
         });
         widget._eventCleanupFunctions.push(removeInputListener);
 
-        // 添加ResizeObserver监听输入框尺寸变化
+        // 新增ResizeObserver監聽輸入框尺寸變化
         if (window.ResizeObserver) {
             const resizeObserver = new ResizeObserver(() => {
-                // 延迟执行，确保浏览器完成布局更新
+                // 延遲執行，確保瀏覽器完成佈局更新
                 setTimeout(() => {
                     this._adjustPositionForScrollbar(widget, inputEl);
                 }, 10);
@@ -1244,12 +1262,12 @@ class PromptAssistant {
 
             resizeObserver.observe(inputEl);
 
-            // 添加清理函数
+            // 新增清理函式
             widget._eventCleanupFunctions.push(() => {
                 resizeObserver.disconnect();
             });
         } else {
-            // 降级方案：监听window resize事件
+            // 降級方案：監聽window resize事件
             const removeResizeListener = EventManager.addDOMListener(window, 'resize',
                 EventManager.debounce(() => {
                     this._adjustPositionForScrollbar(widget, inputEl);
@@ -1261,8 +1279,8 @@ class PromptAssistant {
 
     // ---UI管理功能---
     /**
-     * 创建小助手UI
-     * 构建DOM元素并设置事件监听和初始样式
+     * 建立小助手UI
+     * 構建DOM元素並設定事件監聽和初始樣式
      */
     createAssistantUI(widget, inputWidget) {
         const nodeId = widget.nodeId;
@@ -1286,7 +1304,7 @@ class PromptAssistant {
                 anchorPosition: locationSetting,
                 enableDragSort: true,
                 onButtonOrderChange: (order) => {
-                    logger.debug(`[排序更新] 节点:${nodeId} | 新顺序: ${order.join(',')}`);
+                    logger.debug(`[排序更新] 節點:${nodeId} | 新順序: ${order.join(',')}`);
                 },
                 shouldCollapse: () => {
                     return !this._checkAssistantActiveState(widget);
@@ -1353,12 +1371,12 @@ class PromptAssistant {
             this._setupUIPosition(widget, inputEl, containerEl, canvasContainerRect, inputWidget, (success) => {
 
                 if (widget.isDestroyed) {
-                    logger.debug(`[定位] 回调跳过：实例已销毁 | ID: ${nodeId}`);
+                    logger.debug(`[定位] 回撥跳過：例項已銷燬 | ID: ${nodeId}`);
                     return;
                 }
 
                 if (!success) {
-                    logger.debugSample(() => `[小助手] 创建暂缓 | 节点ID: ${nodeId} | 原因: 定位容器未就绪 (等待DOM渲染)`);
+                    logger.debugSample(() => `[小助手] 建立暫緩 | 節點ID: ${nodeId} | 原因: 定位容器未就緒 (等待DOM渲染)`);
                     container.destroy();
                     const widgetKey = widget.widgetKey;
                     if (widgetKey && PromptAssistant.instances.has(widgetKey)) {
@@ -1370,56 +1388,56 @@ class PromptAssistant {
                     return;
                 }
 
-                // 定位成功后更新尺寸
+                // 定位成功後更新尺寸
                 container.updateDimensions();
-                // 挂载完成，清除标记
+                // 掛載完成，清除標記
                 widget._isMounting = false;
             });
 
             return containerEl;
         } catch (error) {
-            console.error(`[createAssistantUI] ❌ 异常 | 节点: ${nodeId} | 错误:`, error);
-            logger.error(`创建小助手失败 | 节点ID: ${nodeId} | 原因: ${error.message}`);
+            console.error(`[createAssistantUI] ❌ 異常 | 節點: ${nodeId} | 錯誤:`, error);
+            logger.error(`建立小助手失敗 | 節點ID: ${nodeId} | 原因: ${error.message}`);
             return null;
         }
     }
 
     /**
-     * 显示小助手UI
-     * 控制UI显示动画和状态，创建时直接以折叠状态显示
+     * 顯示小助手UI
+     * 控制UI顯示動畫和狀態，建立時直接以摺疊狀態顯示
      */
     showAssistantUI(widget, forceAnimation = false) {
         if (!widget?.element) return;
 
-        // 避免重复显示
+        // 避免重複顯示
         if (widget.element.classList.contains('assistant-show')) {
-            // 确保元素可见
+            // 確保元素可見
             widget.element.style.display = 'flex';
             widget.element.style.opacity = '1';
             return;
         }
 
-        // 直接显示，无动画过渡
+        // 直接顯示，無動畫過渡
         widget.element.style.opacity = '1';
         widget.element.style.display = 'flex';
         widget.element.classList.add('assistant-show');
 
-        // 确保悬停区域可见（用于折叠状态下的交互）
+        // 確保懸停區域可見（用於摺疊狀態下的互動）
         if (widget.isCollapsed && widget.hoverArea) {
             widget.hoverArea.style.display = 'block';
         }
 
-        // 重置过渡状态
+        // 重置過渡狀態
         widget.isTransitioning = false;
 
-        // 只有当明确不是折叠状态时才触发自动折叠
+        // 只有當明確不是摺疊狀態時才觸發自動摺疊
         if (!widget.isCollapsed) {
             this.triggerAutoCollapse(widget);
         }
     }
 
     /**
-     * 检查并触发自动折叠（如果需要）
+     * 檢查並觸發自動摺疊（如果需要）
      */
     _triggerAutoCollapseIfNeeded(widget) {
         if (widget && widget.container) {
@@ -1431,7 +1449,7 @@ class PromptAssistant {
 
 
     /**
-     * 展开小助手
+     * 展開小助手
      */
     _expandAssistant(widget) {
         if (widget && widget.container) {
@@ -1442,39 +1460,39 @@ class PromptAssistant {
 
 
     /**
-     * 公开方法：触发小助手自动折叠
-     * 供外部模块调用，用于在操作完成后折叠小助手UI
+     * 公開方法：觸發小助手自動摺疊
+     * 供外部模組呼叫，用於在操作完成後摺疊小助手UI
      */
     triggerAutoCollapse(widget) {
         return this._triggerAutoCollapseIfNeeded(widget);
     }
 
     /**
-     * 更新小助手可见性
-     * 始终显示小助手，不再根据鼠标悬停状态来决定
+     * 更新小助手可見性
+     * 始終顯示小助手，不再根據滑鼠懸停狀態來決定
      */
     updateAssistantVisibility(widget) {
         if (!widget) return;
 
-        // 总开关关闭时不处理可见性更新
+        // 總開關關閉時不處理可見性更新
         if (!window.FEATURES || !window.FEATURES.enabled) {
             return;
         }
 
-        // 检查是否有按钮处于激活或处理中状态
+        // 檢查是否有按鈕處於啟用或處理中狀態
         const hasActiveButtons = this._checkAssistantActiveState(widget);
 
-        // 如果有激活的按钮，强制显示小助手（带动画）并取消自动折叠
+        // 如果有啟用的按鈕，強制顯示小助手（帶動畫）並取消自動摺疊
         if (hasActiveButtons) {
             this.showAssistantUI(widget, true);
 
-            // 取消可能的自动折叠定时器
+            // 取消可能的自動摺疊定時器
             if (widget._autoCollapseTimer) {
                 clearTimeout(widget._autoCollapseTimer);
                 widget._autoCollapseTimer = null;
             }
 
-            // 如果当前是折叠状态，则展开 - 使用requestAnimationFrame
+            // 如果目前是摺疊狀態，則展開 - 使用requestAnimationFrame
             if (widget.isCollapsed) {
                 requestAnimationFrame(() => {
                     this._expandAssistant(widget);
@@ -1484,45 +1502,45 @@ class PromptAssistant {
             return;
         }
 
-        // 始终显示小助手，不再检查鼠标状态
+        // 始終顯示小助手，不再檢查滑鼠狀態
         const isCurrentlyShown = widget.element?.classList.contains('assistant-show');
         if (!isCurrentlyShown) {
             this.showAssistantUI(widget, false);
-            logger.debug(`UI显示 | 节点:${widget.nodeId} | 原因:始终显示`);
+            logger.debug(`UI顯示 | 節點:${widget.nodeId} | 原因:始終顯示`);
         } else {
-            // 已经显示，检查是否需要自动折叠
+            // 已經顯示，檢查是否需要自動摺疊
             this.triggerAutoCollapse(widget);
         }
     }
 
     /**
-     * 检查小助手是否有按钮处于激活状态
+     * 檢查小助手是否有按鈕處於啟用狀態
      */
     _checkAssistantActiveState(widget) {
         if (!widget || !widget.buttons) return false;
 
-        // 0. 检查是否正在切换弹窗（切换期间不允许折叠）
+        // 0. 檢查是否正在切換彈窗（切換期間不允許摺疊）
         if (PopupManager._isTransitioning) {
             return true;
         }
 
-        // 1. 检查右键菜单是否可见（并且属于当前 widget）
+        // 1. 檢查右鍵選單是否可見（並且屬於目前 widget）
         if (buttonMenu.isMenuVisible && buttonMenu.menuContext?.widget === widget) {
             return true;
         }
 
-        // 2. 检查中央按钮状态管理器是否有该widget的激活按钮
+        // 2. 檢查中央按鈕狀態管理器是否有該widget的啟用按鈕
         const activeButtonInfo = UIToolkit.getActiveButtonInfo();
         if (activeButtonInfo && activeButtonInfo.widget === widget) {
             return true;
         }
 
-        // 3. 检查 PopupManager 的活动弹窗是否属于当前 widget
+        // 3. 檢查 PopupManager 的活動彈窗是否屬於目前 widget
         if (PopupManager.activePopupInfo?.buttonInfo?.widget === widget) {
             return true;
         }
 
-        // 4. 检查按钮的 active/processing 状态
+        // 4. 檢查按鈕的 active/processing 狀態
         for (const buttonId in widget.buttons) {
             const button = widget.buttons[buttonId];
             if (button.classList.contains('button-active') ||
@@ -1535,8 +1553,8 @@ class PromptAssistant {
     }
 
     /**
-     * 更新所有实例的可见性
-     * 在按钮状态变化时调用
+     * 更新所有例項的可見性
+     * 在按鈕狀態變化時呼叫
      */
     updateAllInstancesVisibility() {
         PromptAssistant.instances.forEach(widget => {
@@ -1545,12 +1563,12 @@ class PromptAssistant {
     }
 
     /**
-     * 更新所有实例的预设宽度
-     * 在功能开关变更时调用，重新计算并设置宽度
+     * 更新所有例項的預設寬度
+     * 在功能開關變更時呼叫，重新計算並設定寬度
      */
     updateAllInstancesWidth() {
-        // 优化：不再手动计算宽度并注入，而是触发每个容器自身的常量布局逻辑
-        logger.debug(`[布局更新] 触发所有实例尺寸重算 | 实例数量:${PromptAssistant.instances.size}`);
+        // 優化：不再手動計算寬度並注入，而是觸發每個容器自身的常量佈局邏輯
+        logger.debug(`[佈局更新] 觸發所有例項尺寸重算 | 例項數量:${PromptAssistant.instances.size}`);
 
         PromptAssistant.instances.forEach((widget) => {
             if (widget && widget.container && typeof widget.container.updateDimensions === 'function') {
@@ -1560,83 +1578,83 @@ class PromptAssistant {
     }
 
     /**
-     * 显示状态提示
-     * 创建临时提示信息气泡
+     * 顯示狀態提示
+     * 建立臨時提示資訊氣泡
      */
     showStatusTip(anchorElement, type, message, position = null) {
         return UIToolkit.showStatusTip(anchorElement, type, message, position);
     }
 
-    // ---事件处理功能---
+    // ---事件處理功能---
     /**
-     * 设置UI事件处理
-     * 配置按钮事件监听 - 简化版本
+     * 設定UI事件處理
+     * 設定按鈕事件監聽 - 簡化版本
      */
     _setupUIEventHandling(widget, inputEl, containerDiv) {
-        // 事件处理已委托给 AssistantContainer
-        // 我们保留此方法是为了兼容外部调用，但现在它不执行任何操作。
+        // 事件處理已委託給 AssistantContainer
+        // 我們保留此方法是為了相容外部呼叫，但現在它不執行任何操作。
     }
 
 
 
-    // ---辅助功能---
+    // ---輔助功能---
     /**
-     * 更新输入框内容并添加高亮效果
+     * 更新輸入框內容並新增高亮效果
      */
     updateInputWithHighlight(widget, content, options = {}) {
         if (!widget?.inputEl) return;
 
         try {
-            // 更新输入框内容 - 使用统一的setInputValue函数
+            // 更新輸入框內容 - 使用統一的setInputValue函式
             const success = setInputValue(widget, content, options);
 
             if (!success) {
-                logger.warn(`输入框更新 | 结果:失败 | setInputValue返回false`);
+                logger.warn(`輸入框更新 | 結果:失敗 | setInputValue返回false`);
                 return;
             }
 
-            // 使用统一的高亮工具方法 (处理了定时器管理和重绘)
+            // 使用統一的高亮工具方法 (處理了定時器管理和重繪)
             UIToolkit._highlightInput(widget.inputEl);
         } catch (error) {
-            logger.error(`输入框更新 | 结果:异常 | 错误:${error.message}`);
+            logger.error(`輸入框更新 | 結果:異常 | 錯誤:${error.message}`);
         }
     }
 
-    // ---按钮管理功能---
+    // ---按鈕管理功能---
     /**
-     * 添加功能按钮
+     * 新增功能按鈕
      */
     addFunctionButtons(widget) {
         if (!widget?.element) {
-            logger.error('添加按钮 | 结果:失败 | 原因: 容器不存在');
+            logger.error('新增按鈕 | 結果:失敗 | 原因: 容器不存在');
             return;
         }
 
-        // 检查总开关状态
+        // 檢查總開關狀態
         if (!FEATURES.enabled) {
-            logger.debug('添加按钮 | 结果:跳过 | 原因: 总功能已禁用');
+            logger.debug('新增按鈕 | 結果:跳過 | 原因: 總功能已停用');
             return;
         }
 
-        // 检查是否有至少一个功能启用
+        // 檢查是否有至少一個功能啟用
         const hasEnabledFeatures = FEATURES.history || FEATURES.tag || FEATURES.expand || FEATURES.translate;
         if (!hasEnabledFeatures) {
-            logger.debug('添加按钮 | 结果:跳过 | 原因: 没有启用任何功能');
+            logger.debug('新增按鈕 | 結果:跳過 | 原因: 沒有啟用任何功能');
             return;
         }
 
-        // 检查是否是Note/MarkdownNote节点
+        // 檢查是否是Note/MarkdownNote節點
         const isNoteNode = widget.nodeInfo && (widget.nodeInfo.isNoteNode === true || widget.nodeInfo.nodeType === 'MarkdownNote');
 
-        // 获取历史状态（用于初始化撤销/重做按钮状态）
+        // 取得歷史狀態（用於初始化撤銷/重做按鈕狀態）
         const canUndo = HistoryCacheService.canUndo(widget.nodeId, widget.inputId);
         const canRedo = HistoryCacheService.canRedo(widget.nodeId, widget.inputId);
 
-        // 按钮配置
+        // 按鈕設定
         const buttonConfigs = [
             {
                 id: 'history',
-                title: '历史',
+                title: '歷史',
                 icon: 'icon-history',
                 onClick: (e, widget) => {
                     UIToolkit.handlePopupButtonClick(
@@ -1647,30 +1665,30 @@ class PromptAssistant {
                         HistoryManager.hideHistoryPopup.bind(HistoryManager)
                     );
                 },
-                visible: !isNoteNode && FEATURES.history, // Note节点不显示此按钮
+                visible: !isNoteNode && FEATURES.history, // Note節點不顯示此按鈕
                 initialState: { disabled: false }
             },
             {
                 id: 'undo',
-                title: '撤销',
+                title: '撤銷',
                 icon: 'icon-undo',
                 onClick: (e, widget) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    logger.debug('按钮点击 | 动作: 撤销');
+                    logger.debug('按鈕點選 | 動作: 撤銷');
 
-                    // 执行撤销操作
+                    // 執行撤銷操作
                     const undoContent = HistoryCacheService.undo(widget.nodeId, widget.inputId);
                     if (undoContent !== null) {
-                        // 更新输入框内容并添加高亮效果
+                        // 更新輸入框內容並新增高亮效果
                         this.updateInputWithHighlight(widget, undoContent);
 
-                        // 更新按钮状态
+                        // 更新按鈕狀態
                         UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
 
-                        logger.debug(`撤销操作 | 结果:成功 | 节点:${widget.nodeId}`);
+                        logger.debug(`撤銷操作 | 結果:成功 | 節點:${widget.nodeId}`);
                     } else {
-                        logger.debug(`撤销操作 | 结果:失败 | 节点:${widget.nodeId} | 原因:无可用内容`);
+                        logger.debug(`撤銷操作 | 結果:失敗 | 節點:${widget.nodeId} | 原因:無可用內容`);
                     }
                 },
                 visible: !isNoteNode && FEATURES.history,
@@ -1683,20 +1701,20 @@ class PromptAssistant {
                 onClick: (e, widget) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    logger.debug('按钮点击 | 动作: 重做');
+                    logger.debug('按鈕點選 | 動作: 重做');
 
-                    // 执行重做操作
+                    // 執行重做操作
                     const redoContent = HistoryCacheService.redo(widget.nodeId, widget.inputId);
                     if (redoContent !== null) {
-                        // 更新输入框内容并添加高亮效果
+                        // 更新輸入框內容並新增高亮效果
                         this.updateInputWithHighlight(widget, redoContent);
 
-                        // 更新按钮状态
+                        // 更新按鈕狀態
                         UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
 
-                        logger.debug(`重做操作 | 结果:成功 | 节点:${widget.nodeId}`);
+                        logger.debug(`重做操作 | 結果:成功 | 節點:${widget.nodeId}`);
                     } else {
-                        logger.debug(`重做操作 | 结果:失败 | 节点:${widget.nodeId} | 原因:无可用内容`);
+                        logger.debug(`重做操作 | 結果:失敗 | 節點:${widget.nodeId} | 原因:無可用內容`);
                     }
                 },
                 visible: !isNoteNode && FEATURES.history,
@@ -1705,45 +1723,45 @@ class PromptAssistant {
             {
                 id: 'divider1',
                 type: 'divider',
-                visible: !isNoteNode && FEATURES.history // Note节点不显示，且跟随历史功能开关
+                visible: !isNoteNode && FEATURES.history // Note節點不顯示，且跟隨歷史功能開關
             },
             {
                 id: 'tag',
-                title: '标签工具',
+                title: '標籤工具',
                 icon: 'icon-tag',
                 onClick: (e, widget) => {
-                    // 创建一个带有标签选择功能的显示函数
+                    // 建立一個帶有標籤選擇功能的顯示函式
                     const showTagPopup = (options) => {
-                        // 处理标签选择功能
+                        // 處理標籤選擇功能
                         const enhancedOptions = {
                             ...options,
                             onTagSelect: (tag) => {
-                                // 获取当前输入框的值和光标位置
+                                // 取得目前輸入框的值和游標位置
                                 const currentValue = widget.inputEl.value;
                                 const cursorPos = widget.inputEl.selectionStart;
                                 const beforeText = currentValue.substring(0, cursorPos);
                                 const afterText = currentValue.substring(widget.inputEl.selectionEnd);
 
-                                // 添加标签（英文值）
+                                // 新增標籤（英文值）
                                 const newValue = beforeText + tag.en + afterText;
 
-                                // 更新输入框内容并添加高亮效果
+                                // 更新輸入框內容並新增高亮效果
                                 this.updateInputWithHighlight(widget, newValue);
 
-                                // 更新光标位置
+                                // 更新游標位置
                                 const newPos = cursorPos + tag.en.length;
                                 widget.inputEl.setSelectionRange(newPos, newPos);
 
-                                // 保持焦点在输入框
+                                // 保持焦點在輸入框
                                 widget.inputEl.focus();
                             }
                         };
 
-                        // 调用标签管理器显示弹窗
+                        // 呼叫標籤管理器顯示彈窗
                         TagManager.showTagPopup(enhancedOptions);
                     };
 
-                    // 使用统一的弹窗按钮点击处理
+                    // 使用統一的彈窗按鈕點選處理
                     UIToolkit.handlePopupButtonClick(
                         e,
                         widget,
@@ -1752,17 +1770,17 @@ class PromptAssistant {
                         TagManager.hideTagPopup.bind(TagManager)
                     );
                 },
-                visible: !isNoteNode && FEATURES.tag // Note节点不显示此按钮
+                visible: !isNoteNode && FEATURES.tag // Note節點不顯示此按鈕
             },
             {
                 id: 'expand',
-                title: '提示词优化',
+                title: '提示詞優化',
                 icon: 'icon-expand',
                 onClick: async (e, widget) => {
-                    logger.debug('按钮点击 | 动作: 提示词优化');
+                    logger.debug('按鈕點選 | 動作: 提示詞優化');
 
-                    // 如果按钮处于 processing 状态且被点击，直接返回，
-                    // 让UIToolkit中的取消逻辑接管
+                    // 如果按鈕處於 processing 狀態且被點選，直接返回，
+                    // 讓UIToolkit中的取消邏輯接管
                     if (e.currentTarget.classList.contains('button-processing')) {
                         return;
                     }
@@ -1773,31 +1791,33 @@ class PromptAssistant {
                         e.currentTarget,
                         async (notifyCancelReady) => {
                             try {
-                                // 获取输入值 - 使用统一的getInputValue函数
+                                // 取得輸入值 - 使用統一的getInputValue函式
                                 const inputValue = getInputValue(widget);
-                                logger.debug(`[提示词优化] 获取到的输入值长度: ${inputValue?.length || 0}`);
+                                logger.debug(`[提示詞優化] 取得到的輸入值長度: ${inputValue?.length || 0}`);
 
                                 if (!inputValue || inputValue.trim() === '') {
-                                    throw new Error('请输入要优化的提示词');
+                                    throw new Error('請輸入要優化的提示詞');
                                 }
 
                                 // 生成唯一request_id
                                 const request_id = APIService.generateRequestId('exp', null, widget.nodeId);
 
-                                // 通知UI可以准备取消操作了
+                                translationRequestId = request_id;
+                                activePromptRequestId = request_id;
+                                // 通知UI可以準備取消操作了
                                 notifyCancelReady(request_id);
 
-                                // 根据开关选择流式或阻塞式 API
+                                // 根據開關選擇流式或阻塞式 API
                                 let result;
                                 let streamContent = '';
 
                                 if (FEATURES.enableStreaming !== false) {
-                                    // 显示流式优化中提示
+                                    // 顯示流式優化中提示
                                     const btnRect = e.currentTarget.getBoundingClientRect();
                                     UIToolkit.showStatusTip(
                                         e.currentTarget,
                                         'loading',
-                                        '提示词优化中',
+                                        '提示詞優化中',
                                         { x: btnRect.left + btnRect.width / 2, y: btnRect.top }
                                     );
 
@@ -1805,33 +1825,33 @@ class PromptAssistant {
                                         inputValue,
                                         request_id,
                                         (chunk) => {
-                                            // 流式回调：实时更新输入框内容
+                                            // 流式回撥：實時更新輸入框內容
                                             streamContent += chunk;
-                                            // 使用 setInputValue 更新输入框（不触发事件，避免频繁抖动）
+                                            // 使用 setInputValue 更新輸入框（不觸發事件，避免頻繁抖動）
                                             setInputValue(widget, streamContent, { silent: true });
                                         }
                                     );
                                 } else {
-                                    // 显示阻塞式优化中提示
+                                    // 顯示阻塞式優化中提示
                                     const btnRect = e.currentTarget.getBoundingClientRect();
                                     UIToolkit.showStatusTip(
                                         e.currentTarget,
                                         'loading',
-                                        '提示词优化中',
+                                        '提示詞優化中',
                                         { x: btnRect.left + btnRect.width / 2, y: btnRect.top }
                                     );
 
                                     result = await APIService.llmExpandPrompt(inputValue, request_id);
                                 }
 
-                                // 流式完成后，获取最终内容
+                                // 流式完成後，取得最終內容
                                 const finalContent = streamContent || result?.data?.expanded || '';
 
                                 if (result && result.success && finalContent) {
-                                    // 最终更新（触发事件和高亮）
+                                    // 最終更新（觸發事件和高亮）
                                     this.updateInputWithHighlight(widget, finalContent);
 
-                                    // 添加扩写结果到历史记录（只记录最终结果）
+                                    // 新增擴寫結果到歷史記錄（只記錄最終結果）
                                     HistoryCacheService.addHistory({
                                         workflow_id: widget.nodeInfo?.workflow_id || '',
                                         node_id: widget.nodeId,
@@ -1842,43 +1862,43 @@ class PromptAssistant {
                                         timestamp: Date.now()
                                     });
 
-                                    // 重置撤销状态
+                                    // 重置撤銷狀態
                                     HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, finalContent);
 
-                                    // 更新按钮状态
+                                    // 更新按鈕狀態
                                     UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
 
                                     return {
                                         success: true,
                                         useCache: false,
                                         tipType: 'success',
-                                        tipMessage: '提示词优化完成'
+                                        tipMessage: '提示詞優化完成'
                                     };
                                 } else {
-                                    // 不在这里显示错误提示，直接抛出错误让 handleAsyncButtonOperation 处理
-                                    throw new Error(result?.error || '扩写失败');
+                                    // 不在這裡顯示錯誤提示，直接丟擲錯誤讓 handleAsyncButtonOperation 處理
+                                    throw new Error(result?.error || '擴寫失敗');
                                 }
                             } catch (error) {
-                                // 不在这里显示错误提示，直接抛出错误让 handleAsyncButtonOperation 处理
+                                // 不在這裡顯示錯誤提示，直接丟擲錯誤讓 handleAsyncButtonOperation 處理
                                 throw error;
                             }
                         }
                     );
                 },
-                visible: !isNoteNode && FEATURES.expand, // Note节点不显示此按钮
-                // 添加右键菜单配置
+                visible: !isNoteNode && FEATURES.expand, // Note節點不顯示此按鈕
+                // 新增右鍵選單設定
                 contextMenu: async (widget) => {
-                    // 获取服务列表和当前激活状态
+                    // 取得服務列表和目前啟用狀態
                     let services = [];
                     let currentLLMService = null;
                     let currentLLMModel = null;
 
-                    // 获取扩写规则
+                    // 取得擴寫規則
                     let activePromptId = null;
                     let expandPrompts = [];
 
                     try {
-                        // 获取服务列表
+                        // 取得服務列表
                         const servicesResp = await fetch(APIService.getApiUrl('/services'));
                         if (servicesResp.ok) {
                             const servicesData = await servicesResp.json();
@@ -1887,7 +1907,7 @@ class PromptAssistant {
                             }
                         }
 
-                        // 获取当前激活的LLM服务和模型
+                        // 取得目前啟用的LLM服務和模型
                         const llmResp = await fetch(APIService.getApiUrl('/config/llm'));
                         if (llmResp.ok) {
                             const llmConfig = await llmResp.json();
@@ -1895,7 +1915,7 @@ class PromptAssistant {
                             currentLLMModel = llmConfig.model || null;
                         }
 
-                        // 获取扩写规则
+                        // 取得擴寫規則
                         const response = await fetch(APIService.getApiUrl('/config/system_prompts'));
                         if (response.ok) {
                             const data = await response.json();
@@ -1907,7 +1927,7 @@ class PromptAssistant {
                                     const prompt = data.expand_prompts[key];
                                     const showIn = prompt.showIn || ['frontend', 'node'];
 
-                                    // 仅当配置包含 'frontend' 时才在前端菜单显示
+                                    // 僅當設定包含 'frontend' 時才在前端選單顯示
                                     if (showIn.includes('frontend')) {
                                         expandPrompts.push({
                                             id: key,
@@ -1925,16 +1945,16 @@ class PromptAssistant {
                             }
                         }
                     } catch (error) {
-                        logger.error(`获取提示词优化配置失败: ${error.message}`);
+                        logger.error(`取得提示詞優化設定失敗: ${error.message}`);
                     }
 
-                    // 创建服务菜单项(只显示有LLM模型的服务,不包括百度)
+                    // 建立服務選單（只顯示有 LLM 模型的服務）
                     const serviceMenuItems = services
                         .filter(service => service.llm_models && service.llm_models.length > 0)
                         .map(service => {
                             const isCurrentService = currentLLMService === service.id;
 
-                            // 创建模型子菜单
+                            // 建立模型子選單
                             const modelChildren = (service.llm_models || []).map(model => {
                                 const isCurrentModel = isCurrentService && currentLLMModel === model.name;
                                 return {
@@ -1947,13 +1967,13 @@ class PromptAssistant {
                                                 headers: { 'Content-Type': 'application/json' },
                                                 body: JSON.stringify({ service_type: 'llm', service_id: service.id, model_name: model.name })
                                             });
-                                            if (!res.ok) throw new Error(`服务器返回错误: ${res.status}`);
+                                            if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
                                             const modelLabel = model.display_name || model.name;
-                                            UIToolkit.showStatusTip(context.buttonElement, 'success', `已切换到: ${service.name} - ${modelLabel}`);
-                                            logger.log(`提示词优化服务切换 | 服务: ${service.name} | 模型: ${modelLabel}`);
+                                            UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name} - ${modelLabel}`);
+                                            logger.log(`提示詞優化服務切換 | 服務: ${service.name} | 模型: ${modelLabel}`);
                                         } catch (err) {
-                                            logger.error(`切换提示词优化模型失败: ${err.message}`);
-                                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切换失败: ${err.message}`);
+                                            logger.error(`切換提示詞優化模型失敗: ${err.message}`);
+                                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
                                         }
                                     }
                                 };
@@ -1969,27 +1989,27 @@ class PromptAssistant {
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify({ service_type: 'llm', service_id: service.id })
                                         });
-                                        if (!res.ok) throw new Error(`服务器返回错误: ${res.status}`);
-                                        UIToolkit.showStatusTip(context.buttonElement, 'success', `已切换到: ${service.name}`);
-                                        logger.log(`提示词优化服务切换 | 服务: ${service.name}`);
+                                        if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
+                                        UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name}`);
+                                        logger.log(`提示詞優化服務切換 | 服務: ${service.name}`);
                                     } catch (err) {
-                                        logger.error(`切换提示词优化服务失败: ${err.message}`);
-                                        UIToolkit.showStatusTip(context.buttonElement, 'error', `切换失败: ${err.message}`);
+                                        logger.error(`切換提示詞優化服務失敗: ${err.message}`);
+                                        UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
                                     }
                                 },
                                 children: modelChildren.length > 0 ? modelChildren : undefined
                             };
                         });
 
-                    // ---创建规则菜单项（支持分类分组）---
+                    // ---建立規則選單項（支援分類分組）---
                     const ruleMenuItems = [];
 
-                    // 辅助函数：创建单个规则菜单项
+                    // 輔助函式：建立單個規則選單項
                     const createRuleMenuItem = (prompt) => ({
                         label: prompt.name,
                         icon: `<span class="pi ${prompt.isActive ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
                         onClick: async (context) => {
-                            logger.log(`右键菜单 | 动作: 切换提示词优化 | ID: ${prompt.id}`);
+                            logger.log(`右鍵選單 | 動作: 切換提示詞優化 | ID: ${prompt.id}`);
                             try {
                                 const response = await fetch(APIService.getApiUrl('/config/active_prompt'), {
                                     method: 'POST',
@@ -1997,30 +2017,30 @@ class PromptAssistant {
                                     body: JSON.stringify({ type: 'expand', prompt_id: prompt.id })
                                 });
                                 if (response.ok) {
-                                    UIToolkit.showStatusTip(context.buttonElement, 'success', `已切换到: ${prompt.name}`);
+                                    UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${prompt.name}`);
                                 } else {
-                                    throw new Error(`服务器返回错误: ${response.status}`);
+                                    throw new Error(`伺服器返回錯誤: ${response.status}`);
                                 }
                             } catch (error) {
-                                logger.error(`切换提示词优化失败: ${error.message}`);
-                                UIToolkit.showStatusTip(context.buttonElement, 'error', `切换失败: ${error.message}`);
+                                logger.error(`切換提示詞優化失敗: ${error.message}`);
+                                UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${error.message}`);
                             }
                         }
                     });
 
-                    // 按分类分组规则
+                    // 按分類分組規則
                     const uncategorizedPrompts = expandPrompts.filter(p => !p.category);
                     const categorizedPrompts = expandPrompts.filter(p => p.category);
 
-                    // 收集所有分类并排序
+                    // 收集所有分類並排序
                     const categories = [...new Set(categorizedPrompts.map(p => p.category))].sort();
 
-                    // 添加无分类的规则（放在顶层）
+                    // 新增無分類的規則（放在頂層）
                     uncategorizedPrompts.forEach(prompt => {
                         ruleMenuItems.push(createRuleMenuItem(prompt));
                     });
 
-                    // 添加分类分组（每个分类作为二级菜单）
+                    // 新增分類分組（每個分類作為二級選單）
                     categories.forEach(category => {
                         const promptsInCategory = categorizedPrompts.filter(p => p.category === category);
                         const hasActivePrompt = promptsInCategory.some(p => p.isActive);
@@ -2034,10 +2054,10 @@ class PromptAssistant {
                     });
 
 
-                    // 添加规则管理选项
+                    // 新增規則管理選項
                     ruleMenuItems.push({ type: 'separator' });
                     ruleMenuItems.push({
-                        label: '规则管理',
+                        label: '規則管理',
                         icon: '<span class="pi pi-pen-to-square"></span>',
                         onClick: () => {
                             rulesConfigManager.showRulesConfigModal();
@@ -2048,7 +2068,7 @@ class PromptAssistant {
                         ...ruleMenuItems,
                         // { type: 'separator' },
                         {
-                            label: "选择服务",
+                            label: "選擇服務",
                             icon: '<span class="pi pi-sparkles"></span>',
                             submenuAlign: 'bottom',
                             children: serviceMenuItems
@@ -2058,13 +2078,28 @@ class PromptAssistant {
             },
             {
                 id: 'translate',
-                title: '翻译',
+                title: '翻譯',
                 icon: 'icon-translate',
                 onClick: async (e, widget) => {
-                    logger.debug('按钮点击 | 动作: 翻译');
+                    logger.debug('按鈕點選 | 動作: 翻譯');
+                    const promptTarget = isPromptNodeWidget(widget);
+                    const sessionKey = widget.widgetKey || `${widget.nodeId}_${widget.inputId}`;
 
-                    // 如果按钮处于 processing 状态且被点击，直接返回，
-                    // 让UIToolkit中的取消逻辑接管
+                    if (promptTarget) {
+                        const existing = translationSessions.get(sessionKey);
+                        if (existing) {
+                            const currentValue = getInputValue(widget);
+                            if (existing.busy || existing.original === currentValue) {
+                                existing.dialog?.show();
+                                return;
+                            }
+                            existing.dialog?.dispose();
+                            translationSessions.delete(sessionKey);
+                        }
+                    }
+
+                    // 如果按鈕處於 processing 狀態且被點選，直接返回，
+                    // 讓UIToolkit中的取消邏輯接管
                     if (e.currentTarget.classList.contains('button-processing')) {
                         return;
                     }
@@ -2075,19 +2110,19 @@ class PromptAssistant {
                         e.currentTarget,
                         async (notifyCancelReady) => {
                             try {
-                                // --- Markdown LiteGraph 模式处理 ---
-                                // 增强判断逻辑：除了检查nodeType，也检查DOM类名
+                                // --- Markdown LiteGraph 模式處理 ---
+                                // 增強判斷邏輯：除了檢查nodeType，也檢查DOM類名
                                 const hasMarkdownClass = widget.inputEl?.classList?.contains('comfy-markdown');
                                 const isMarkdownLiteGraph = (widget.nodeInfo?.nodeType === 'MarkdownNote' || hasMarkdownClass) &&
                                     widget.nodeInfo?.isVueMode !== true;
 
-                                logger.debug(`[翻译调试] Markdown检测: ${isMarkdownLiteGraph} (Type: ${widget.nodeInfo?.nodeType}, HasClass: ${hasMarkdownClass})`);
+                                logger.debug(`[翻譯除錯] Markdown檢測: ${isMarkdownLiteGraph} (Type: ${widget.nodeInfo?.nodeType}, HasClass: ${hasMarkdownClass})`);
 
-                                // 获取输入值 - 根据模式决定是否获取HTML
+                                // 取得輸入值 - 根據模式決定是否取得HTML
                                 const inputValue = getInputValue(widget, { html: isMarkdownLiteGraph });
 
                                 if (!inputValue || inputValue.trim() === '') {
-                                    throw new Error('请输入要翻译的内容');
+                                    throw new Error('請輸入要翻譯的內容');
                                 }
 
                                 let contentToTranslate = inputValue;
@@ -2098,34 +2133,105 @@ class PromptAssistant {
                                     if (mdData.texts && mdData.texts.length > 0) {
                                         contentToTranslate = mdData.texts.join('\n');
                                     } else {
-                                        // 如果提取后没有文本（只有标签/代码），则认为空或者无需翻译
+                                        // 如果提取後沒有文字（只有標籤/程式碼），則認為空或者無需翻譯
                                         if (!contentToTranslate || contentToTranslate.trim() === '') {
-                                            // 保持原样或抛出错误，这里选择抛出提示
-                                            throw new Error('没有检测到可翻译的内容');
+                                            // 保持原樣或丟擲錯誤，這裡選擇丟擲提示
+                                            throw new Error('沒有檢測到可翻譯的內容');
                                         }
-                                        // 如果原内容有东西但提取为空，可能全是代码块，保留原内容作为待翻译（实际上API可能跳过）
-                                        // 或者这里 contentToTranslate 为 inputValue ?
-                                        // 不，protectAndExtract 没提取到，说明不该翻译。
-                                        // 但为了流程继续，如果不抛错，我们假设 contentToTranslate 为空导致后续报错
+                                        // 如果原內容有東西但提取為空，可能全是程式碼塊，保留原內容作為待翻譯（實際上API可能跳過）
+                                        // 或者這裡 contentToTranslate 為 inputValue ?
+                                        // 不，protectAndExtract 沒提取到，說明不該翻譯。
+                                        // 但為了流程繼續，如果不拋錯，我們假設 contentToTranslate 為空導致後續報錯
                                     }
                                 }
 
                                 if (!contentToTranslate || contentToTranslate.trim() === '') {
-                                    throw new Error('请输入要翻译的内容');
+                                    throw new Error('請輸入要翻譯的內容');
                                 }
 
-                                // 显示翻译中提示
+                                const isPromptTarget = isPromptNodeWidget(widget);
+                                const langResult = PromptFormatter.detectLanguage(contentToTranslate);
+                                const targetLang = langResult.to === 'zh' ? 'zh-TW' : langResult.to;
+                                const canUseCache = FEATURES.useTranslateCache && !isPromptTarget && targetLang !== 'zh-TW';
+
+                                let translationRequestId = null;
+                                let activePromptRequestId = null;
+                                let promptDialog = null;
+                                const sessionKey = widget.widgetKey || `${widget.nodeId}_${widget.inputId}`;
+                                const targetLabel = `${widget.nodeInfo?.nodeType || ""} / ${widget.inputId || ""}`;
+                                let translationSystemPrompt = null;
+                                if (isPromptTarget) {
+                                    const mode = detectMode();
+                                    const context = {
+                                        mode,
+                                        target: { label: targetLabel },
+                                        lastPrompt: contentToTranslate,
+                                        conditions: "",
+                                    };
+                                    translationSystemPrompt = targetLang === "zh-TW"
+                                        ? extractionPrompt(context)
+                                        : translationSystemPrompt(context);
+                                }
+
+                                const openPromptDialog = () => {
+                                    if (promptDialog || !isPromptTarget) return;
+                                    const applyText = (text) => {
+                                        HistoryCacheService.addHistory({
+                                            workflow_id: widget.nodeInfo?.workflow_id || '',
+                                            node_id: widget.nodeId,
+                                            input_id: widget.inputId,
+                                            content: text,
+                                            operation_type: 'translate',
+                                            request_id: translationRequestId,
+                                            timestamp: Date.now()
+                                        });
+                                        this.updateInputWithHighlight(widget, text, { html: false });
+                                        HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, text);
+                                        UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
+                                    };
+
+                                    promptDialog = showPromptTranslationDialog({
+                                        original: contentToTranslate,
+                                        translated: "",
+                                        targetLabel,
+                                        getCurrentTargetValue: () => getInputValue(widget),
+                                        onApply: (text, kind) => {
+                                            applyText(text, kind);
+                                            translationSessions.delete(sessionKey);
+                                        },
+                                        onRequestStart: (requestId) => {
+                                            activePromptRequestId = requestId;
+                                            notifyCancelReady(requestId);
+                                        },
+                                    });
+                                    if (promptDialog) {
+                                        translationSessions.set(sessionKey, {
+                                            original: contentToTranslate,
+                                            busy: true,
+                                            dialog: promptDialog,
+                                        });
+                                        // 與翻譯同時開始產生 Chat Response，讓串流在翻譯期間就能看到
+                                        promptDialog.startChat().then(() => {
+                                            const session = translationSessions.get(sessionKey);
+                                            if (session) session.busy = false;
+                                        });
+                                    }
+                                };
+
+                                if (isPromptTarget) openPromptDialog();
+
+                                // 顯示翻譯中提示
                                 const btnRect = e.currentTarget.getBoundingClientRect();
                                 UIToolkit.showStatusTip(
                                     e.currentTarget,
                                     'loading',
-                                    '翻译中',
+                                    '翻譯中',
                                     { x: btnRect.left + btnRect.width / 2, y: btnRect.top }
                                 );
 
-                                // 1. 查询缓存
+                                // 1. 查詢快取
                                 let cacheResult = null;
-                                if (FEATURES.useTranslateCache) {
+                                if (canUseCache) {
                                     cacheResult = TranslateCacheService.queryTranslateCache(contentToTranslate);
                                 }
 
@@ -2134,28 +2240,28 @@ class PromptAssistant {
                                     let tipMessage = '';
                                     let useCache = true;
 
-                                    // 根据缓存匹配类型处理
+                                    // 根據快取匹配型別處理
                                     if (cacheResult.type === 'source') {
-                                        // 命中原文，返回译文
+                                        // 命中原文，返回譯文
                                         rawResultText = cacheResult.translatedText;
-                                        tipMessage = '译文';
+                                        tipMessage = '譯文';
                                     } else if (cacheResult.type === 'translated') {
-                                        // 命中译文，返回原文
+                                        // 命中譯文，返回原文
                                         rawResultText = cacheResult.sourceText;
                                         tipMessage = '原文';
                                     }
 
-                                    // 处理 Markdown 格式还原
+                                    // 處理 Markdown 格式還原
                                     let finalResultText = rawResultText;
                                     if (isMarkdownLiteGraph && mdData) {
                                         const translatedSegments = rawResultText.split('\n');
                                         finalResultText = MarkdownNoteTranslate.restoreWithTranslations(mdData.placeholderHTML, mdData.placeholders, translatedSegments);
                                     }
 
-                                    // 更新输入框内容并添加高亮效果
+                                    // 更新輸入框內容並新增高亮效果
                                     this.updateInputWithHighlight(widget, finalResultText, { html: isMarkdownLiteGraph });
 
-                                    // 添加翻译结果到历史记录
+                                    // 新增翻譯結果到歷史記錄
                                     HistoryCacheService.addHistory({
                                         workflow_id: widget.nodeInfo?.workflow_id || '',
                                         node_id: widget.nodeId,
@@ -2165,10 +2271,10 @@ class PromptAssistant {
                                         timestamp: Date.now()
                                     });
 
-                                    // 重置撤销状态
+                                    // 重置撤銷狀態
                                     HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, finalResultText);
 
-                                    // 更新按钮状态
+                                    // 更新按鈕狀態
                                     UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
 
                                     return {
@@ -2176,90 +2282,96 @@ class PromptAssistant {
                                         useCache: useCache,
                                         tipType: 'info',
                                         tipMessage: tipMessage,
-                                        buttonElement: e.currentTarget // 传递按钮元素
+                                        buttonElement: e.currentTarget // 傳遞按鈕元素
                                     };
                                 }
 
-                                // 缓存未命中，使用API翻译
+                                // 快取未命中，使用API翻譯
 
                                 // 生成唯一request_id
                                 const request_id = APIService.generateRequestId('trans', null, widget.nodeId);
 
-                                // 通知UI可以准备取消操作了
+                                // 通知UI可以準備取消操作了
                                 notifyCancelReady(request_id);
 
-                                // 检测语言 (使用提取后的文本)
-                                const langResult = PromptFormatter.detectLanguage(contentToTranslate);
-
-                                // 获取翻译服务配置
+                                // 取得翻譯服務設定
                                 let result;
-                                let streamContent = '';  // 用于流式收集内容
+                                let streamContent = '';  // 用於流式收集內容
                                 try {
-                                    // 获取翻译配置
-                                    const configResp = await fetch(APIService.getApiUrl('/config/translate'));
-                                    let isBaidu = false;
-
-                                    if (configResp.ok) {
-                                        const config = await configResp.json();
-                                        // 检查provider是否为'baidu'
-                                        if (config.provider === 'baidu') {
-                                            isBaidu = true;
-                                        }
-                                    }
-
-                                    if (isBaidu) {
-                                        // 百度翻译不支持流式，使用原有接口（自动降级）
-                                        result = await APIService.baiduTranslate(
-                                            contentToTranslate,
-                                            langResult.from,
-                                            langResult.to,
-                                            request_id
-                                        );
-                                    } else if (FEATURES.enableStreaming !== false) {
-                                        // ---流式输出：LLM翻译使用流式 API---
-                                        result = await APIService.llmTranslateStream(
-                                            contentToTranslate,
-                                            langResult.from,
-                                            langResult.to,
-                                            request_id,
-                                            (chunk) => {
-                                                // 流式回调：实时更新输入框内容
-                                                streamContent += chunk;
-                                                // 使用 silent 模式更新，避免频繁触发事件
-                                                setInputValue(widget, streamContent, { silent: true, html: isMarkdownLiteGraph });
-                                            }
-                                        );
-                                    } else {
-                                        // ---阻塞输出：LLM翻译使用普通 API---
+                                    if (isPromptTarget) {
+                                        // Prompt node：先取得完整譯文，再開預覽 Dialog
                                         result = await APIService.llmTranslate(
                                             contentToTranslate,
                                             langResult.from,
-                                            langResult.to,
+                                            targetLang,
+                                            request_id,
+                                            false,
+                                            translationSystemPrompt
+                                        );
+                                    } else if (FEATURES.enableStreaming !== false) {
+                                        // ---流式輸出：LLM翻譯使用流式 API---
+                                        result = await APIService.llmTranslateStream(
+                                            contentToTranslate,
+                                            langResult.from,
+                                            targetLang,
+                                            request_id,
+                                            (chunk) => {
+                                                // 流式回撥：實時更新輸入框內容
+                                                streamContent += chunk;
+                                                // 使用 silent 模式更新，避免頻繁觸發事件
+                                                setInputValue(widget, streamContent, { silent: true, html: isMarkdownLiteGraph });
+                                            },
+                                            translationSystemPrompt
+                                        );
+                                    } else {
+                                        // ---阻塞輸出：LLM翻譯使用普通 API---
+                                        result = await APIService.llmTranslate(
+                                            contentToTranslate,
+                                            langResult.from,
+                                            targetLang,
                                             request_id
                                         );
                                     }
 
                                     if (!result) {
-                                        throw new Error('翻译服务返回空结果');
+                                        throw new Error('翻譯服務返回空結果');
                                     }
                                 } catch (error) {
-                                    logger.error(`翻译失败 | 错误:${error.message}`);
-                                    throw new Error(`翻译失败: ${error.message}`);
+                                    if (promptDialog) {
+                                        promptDialog.dispose();
+                                        promptDialog = null;
+                                    }
+                                    translationSessions.delete(sessionKey);
+                                    logger.error(`翻譯失敗 | 錯誤:${error.message}`);
+                                    if (String(error.message).includes('取消')) {
+                                        return { success: false, cancelled: true, error: '翻譯已取消' };
+                                    }
+                                    throw new Error(`翻譯失敗: ${error.message}`);
                                 }
 
                                 if (result.success) {
-                                    // 格式化翻译结果（优先使用流式收集的内容，否则使用API返回的内容）
+                                    // 格式化翻譯結果（優先使用流式收集的內容，否則使用API返回的內容）
                                     const rawTranslated = streamContent || result.data?.translated || '';
                                     const formattedText = PromptFormatter.formatTranslatedText(rawTranslated);
 
-                                    // 处理 Markdown 格式还原
+                                    // 處理 Markdown 格式還原
                                     let finalResultText = formattedText;
                                     if (isMarkdownLiteGraph && mdData) {
                                         const translatedSegments = formattedText.split('\n');
                                         finalResultText = MarkdownNoteTranslate.restoreWithTranslations(mdData.placeholderHTML, mdData.placeholders, translatedSegments);
                                     }
 
-                                    // 添加翻译结果到历史记录
+                                    if (isPromptTarget) {
+                                        promptDialog?.setTranslation(formattedText);
+                                        return {
+                                            success: true,
+                                            useCache: false,
+                                            tipType: 'success',
+                                            tipMessage: '翻譯完成'
+                                        };
+                                    }
+
+                                    // 新增翻譯結果到歷史記錄
                                     HistoryCacheService.addHistory({
                                         workflow_id: widget.nodeInfo?.workflow_id || '',
                                         node_id: widget.nodeId,
@@ -2270,25 +2382,25 @@ class PromptAssistant {
                                         timestamp: Date.now()
                                     });
 
-                                    // 更新输入框内容并添加高亮效果
+                                    // 更新輸入框內容並新增高亮效果
                                     this.updateInputWithHighlight(widget, finalResultText, { html: isMarkdownLiteGraph });
 
-                                    // 重置撤销状态
+                                    // 重置撤銷狀態
                                     HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, finalResultText);
 
-                                    // 更新按钮状态
+                                    // 更新按鈕狀態
                                     UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
 
-                                    // 只有开启缓存时才写入缓存 (使用提取文本和翻译后的片段文本，以便下次能复用)
-                                    if (FEATURES.useTranslateCache) {
-                                        // 检查是否是混合语言
+                                    // 只有開啟快取時才寫入快取 (使用提取文字和翻譯後的片段文字，以便下次能複用)
+                                    if (canUseCache) {
+                                        // 檢查是否是混合語言
                                         const isMixedLang = PromptFormatter.isMixedChineseEnglish(contentToTranslate);
 
-                                        // 只有当不是混合语言，或者用户允许缓存混合语言时才写入缓存
+                                        // 只有當不是混合語言，或者使用者允許快取混合語言時才寫入快取
                                         if (!isMixedLang || FEATURES.cacheMixedLangTranslation) {
                                             TranslateCacheService.addTranslateCache(contentToTranslate, formattedText);
                                         } else {
-                                            logger.debug(`翻译缓存 | 跳过:混合语言内容`);
+                                            logger.debug(`翻譯快取 | 跳過:混合語言內容`);
                                         }
                                     }
 
@@ -2296,31 +2408,32 @@ class PromptAssistant {
                                         success: true,
                                         useCache: false,
                                         tipType: 'success',
-                                        tipMessage: '翻译完成'
+                                        tipMessage: '翻譯完成'
                                     };
                                 } else {
-                                    // 不在这里显示错误提示，直接抛出错误让 handleAsyncButtonOperation 处理
+                                    // 不在這裡顯示錯誤提示，直接丟擲錯誤讓 handleAsyncButtonOperation 處理
                                     throw new Error(result.error);
                                 }
                             } catch (error) {
-                                // 不在这里显示错误提示，直接抛出错误让 handleAsyncButtonOperation 处理
+                                // 不在這裡顯示錯誤提示，直接丟擲錯誤讓 handleAsyncButtonOperation 處理
                                 throw error;
                             }
-                        }
+                        },
+                        promptTarget ? { allowCancel: false } : undefined
                     );
                 },
-                visible: FEATURES.translate, // Note节点只显示此按钮
-                // 添加右键菜单配置
+                visible: FEATURES.translate, // Note節點只顯示此按鈕
+                // 新增右鍵選單設定
                 contextMenu: async (widget) => {
                     const useTranslateCache = app.ui.settings.getSettingValue("PromptAssistant.Features.UseTranslateCache");
 
-                    // 获取所有服务列表和当前激活状态
+                    // 取得所有服務列表和目前啟用狀態
                     let services = [];
                     let currentTranslateService = null;
                     let currentTranslateModel = null;
 
                     try {
-                        // 获取服务列表
+                        // 取得服務列表
                         const servicesResp = await fetch(APIService.getApiUrl('/services'));
                         if (servicesResp.ok) {
                             const servicesData = await servicesResp.json();
@@ -2329,7 +2442,7 @@ class PromptAssistant {
                             }
                         }
 
-                        // 获取当前激活的翻译服务和模型
+                        // 取得目前啟用的翻譯服務和模型
                         const translateResp = await fetch(APIService.getApiUrl('/config/translate'));
                         if (translateResp.ok) {
                             const translateConfig = await translateResp.json();
@@ -2337,46 +2450,19 @@ class PromptAssistant {
                             currentTranslateModel = translateConfig.model || null;
                         }
                     } catch (e) {
-                        logger.error(`获取服务列表失败: ${e.message}`);
+                        logger.error(`取得服務列表失敗: ${e.message}`);
                     }
 
-                    // 创建服务菜单项
+                    // 建立服務選單項
                     const serviceMenuItems = [];
 
-                    // 百度翻译项（永远显示在第一位）
-                    const isBaiduCurrent = currentTranslateService === 'baidu';
-                    serviceMenuItems.push({
-                        label: '百度翻译',
-                        icon: `<span class="pi ${isBaiduCurrent ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                        onClick: async (context) => {
-                            try {
-                                const res = await fetch(APIService.getApiUrl('/services/current'), {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ service_type: 'translate', service_id: 'baidu' })
-                                });
-                                if (!res.ok) throw new Error(`服务器返回错误: ${res.status}`);
-                                UIToolkit.showStatusTip(context.buttonElement, 'success', `已切换到: 百度翻译`);
-                                logger.log(`翻译服务切换 | 服务: 百度翻译`);
-
-                                // 派发全局事件通知其他组件同步
-                                window.dispatchEvent(new CustomEvent('pa-service-changed', {
-                                    detail: { service_type: 'translate', service_id: 'baidu' }
-                                }));
-                            } catch (err) {
-                                logger.error(`切换翻译服务失败: ${err.message}`);
-                                UIToolkit.showStatusTip(context.buttonElement, 'error', `切换失败: ${err.message}`);
-                            }
-                        }
-                    });
-
-                    // 动态添加其他LLM服务
+                    // 動態新增 LLM 服務
                     const otherServiceMenuItems = services
                         .filter(service => service.llm_models && service.llm_models.length > 0)
                         .map(service => {
                             const isCurrentService = currentTranslateService === service.id;
 
-                            // 创建模型子菜单
+                            // 建立模型子選單
                             const modelChildren = (service.llm_models || []).map(model => {
                                 const isCurrentModel = isCurrentService && currentTranslateModel === model.name;
                                 return {
@@ -2389,18 +2475,18 @@ class PromptAssistant {
                                                 headers: { 'Content-Type': 'application/json' },
                                                 body: JSON.stringify({ service_type: 'translate', service_id: service.id, model_name: model.name })
                                             });
-                                            if (!res.ok) throw new Error(`服务器返回错误: ${res.status}`);
+                                            if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
                                             const modelLabel = model.display_name || model.name;
-                                            UIToolkit.showStatusTip(context.buttonElement, 'success', `已切换到: ${service.name} - ${modelLabel}`);
-                                            logger.log(`翻译服务切换 | 服务: ${service.name} | 模型: ${modelLabel}`);
+                                            UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name} - ${modelLabel}`);
+                                            logger.log(`翻譯服務切換 | 服務: ${service.name} | 模型: ${modelLabel}`);
 
-                                            // 派发全局事件通知其他组件同步
+                                            // 派發全域性事件通知其他元件同步
                                             window.dispatchEvent(new CustomEvent('pa-service-changed', {
                                                 detail: { service_type: 'translate', service_id: service.id, model_name: model.name }
                                             }));
                                         } catch (err) {
-                                            logger.error(`切换翻译模型失败: ${err.message}`);
-                                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切换失败: ${err.message}`);
+                                            logger.error(`切換翻譯模型失敗: ${err.message}`);
+                                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
                                         }
                                     }
                                 };
@@ -2416,42 +2502,42 @@ class PromptAssistant {
                                             headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify({ service_type: 'translate', service_id: service.id })
                                         });
-                                        if (!res.ok) throw new Error(`服务器返回错误: ${res.status}`);
-                                        UIToolkit.showStatusTip(context.buttonElement, 'success', `已切换到: ${service.name}`);
-                                        logger.log(`翻译服务切换 | 服务: ${service.name}`);
+                                        if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
+                                        UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name}`);
+                                        logger.log(`翻譯服務切換 | 服務: ${service.name}`);
 
-                                        // 派发全局事件通知其他组件同步
+                                        // 派發全域性事件通知其他元件同步
                                         window.dispatchEvent(new CustomEvent('pa-service-changed', {
                                             detail: { service_type: 'translate', service_id: service.id }
                                         }));
                                     } catch (err) {
-                                        logger.error(`切换翻译服务失败: ${err.message}`);
-                                        UIToolkit.showStatusTip(context.buttonElement, 'error', `切换失败: ${err.message}`);
+                                        logger.error(`切換翻譯服務失敗: ${err.message}`);
+                                        UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
                                     }
                                 },
                                 children: modelChildren.length > 0 ? modelChildren : undefined
                             };
                         });
 
-                    // 将其他服务添加到serviceMenuItems
+                    // 將其他服務新增到serviceMenuItems
                     serviceMenuItems.push(...otherServiceMenuItems);
 
                     return [
                         {
-                            label: "选择服务",
+                            label: "選擇服務",
                             icon: '<span class="pi pi-sparkles"></span>',
                             children: serviceMenuItems
                         },
                         { type: 'separator' },
                         {
-                            label: "翻译缓存",
+                            label: "翻譯快取",
                             icon: `<span class="pi ${useTranslateCache ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
                             onClick: (context) => {
                                 const newStatus = !useTranslateCache;
                                 app.ui.settings.setSettingValue("PromptAssistant.Features.UseTranslateCache", newStatus);
-                                const statusText = newStatus ? '已开启' : '已关闭';
-                                logger.log(`右键菜单 | 动作: 切换翻译缓存 | 状态: ${statusText}`);
-                                UIToolkit.showStatusTip(context.buttonElement, 'success', `翻译缓存${statusText}`);
+                                const statusText = newStatus ? '已開啟' : '已關閉';
+                                logger.log(`右鍵選單 | 動作: 切換翻譯快取 | 狀態: ${statusText}`);
+                                UIToolkit.showStatusTip(context.buttonElement, 'success', `翻譯快取${statusText}`);
                             }
                         }
                     ];
@@ -2459,7 +2545,7 @@ class PromptAssistant {
             },
         ];
 
-        // 记录添加的按钮
+        // 記錄新增的按鈕
         let historyButtons = [];
         let otherButtons = [];
         let divider = null;
@@ -2502,46 +2588,46 @@ class PromptAssistant {
     }
 
     /**
-     * 添加带图标的按钮
+     * 新增帶圖示的按鈕
      */
     addButtonWithIcon(widget, config) {
         if (!widget?.element || !widget?.innerContent) return null;
 
         const { id, title, icon, onClick, contextMenu } = config;
 
-        // 创建按钮
+        // 建立按鈕
         const button = document.createElement('button');
         button.className = 'prompt-assistant-button';
         button.title = title || '';
         button.dataset.id = id || `btn_${Date.now()}`;
 
-        // 添加图标 - 使用UIToolkit的SVG图标方法
+        // 新增圖示 - 使用UIToolkit的SVG圖示方法
         if (icon) {
             UIToolkit.addIconToButton(button, icon, title || '');
         }
 
-        // 添加事件
+        // 新增事件
         if (typeof onClick === 'function') {
             button.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
 
-                // 如果按钮被禁用，不执行操作
+                // 如果按鈕被停用，不執行操作
                 if (button.classList.contains('button-disabled')) {
                     return;
                 }
 
-                // 执行点击回调
+                // 執行點選回撥
                 onClick(e, widget);
             });
         }
 
-        // 添加右键菜单（如果有）
+        // 新增右鍵選單（如果有）
         if (contextMenu && typeof contextMenu === 'function') {
             this._setupButtonContextMenu(button, contextMenu, widget);
         }
 
-        // 保存引用
+        // 儲存引用
         if (id) {
             widget.buttons[id] = button;
         }
@@ -2550,9 +2636,9 @@ class PromptAssistant {
     }
 
     /**
-     * 检测输入框是否有滚动条
-     * @param {HTMLElement} inputEl - 输入框元素
-     * @returns {boolean} 是否有垂直滚动条
+     * 檢測輸入框是否有捲軸
+     * @param {HTMLElement} inputEl - 輸入框元素
+     * @returns {boolean} 是否有垂直捲軸
      */
     _detectScrollbar(inputEl) {
         if (!inputEl || inputEl.tagName !== 'TEXTAREA') {
@@ -2560,21 +2646,21 @@ class PromptAssistant {
         }
 
         try {
-            // 检查垂直滚动条：scrollHeight > clientHeight
+            // 檢查垂直捲軸：scrollHeight > clientHeight
             const hasVerticalScrollbar = inputEl.scrollHeight > inputEl.clientHeight;
-            // 日志简化：详细滚动条检测日志移至 _adjustPositionForScrollbar，并仅在状态变更时输出
+            // 日誌簡化：詳細捲軸檢測日誌移至 _adjustPositionForScrollbar，並僅在狀態變更時輸出
             return hasVerticalScrollbar;
         } catch (error) {
-            logger.error(`[滚动条检测] 检测失败 | 错误: ${error.message}`);
+            logger.error(`[捲軸檢測] 檢測失敗 | 錯誤: ${error.message}`);
             return false;
         }
     }
 
     /**
-     * 根据滚动条状态调整小助手位置
-     * @param {Object} widget - 小助手实例
-     * @param {HTMLElement} inputEl - 输入框元素
-     * @param {Boolean} forceUpdate - 是否强制更新（用于初始化）
+     * 根據捲軸狀態調整小助手位置
+     * @param {Object} widget - 小助手例項
+     * @param {HTMLElement} inputEl - 輸入框元素
+     * @param {Boolean} forceUpdate - 是否強制更新（用於初始化）
      */
     _adjustPositionForScrollbar(widget, inputEl, forceUpdate = false) {
         if (!widget?.element || !inputEl) return;
@@ -2582,36 +2668,36 @@ class PromptAssistant {
         const hasScrollbar = this._detectScrollbar(inputEl);
         const containerDiv = widget.element;
 
-        // 仅在滚动条状态发生变化时更新位置（除非强制更新）
+        // 僅在捲軸狀態發生變化時更新位置（除非強制更新）
         const prevState = containerDiv.dataset.hasScrollbar === 'true';
         if (!forceUpdate && prevState === hasScrollbar) {
-            return; // 状态未变，不做任何操作
+            return; // 狀態未變，不做任何操作
         }
 
-        // 【关键修复】在位置/布局调整前，显式移除输入框的高亮状态
-        // 防止浏览器在重排（Relayout）过程中产生动画残留
+        // 【關鍵修復】在位置/佈局調整前，顯式移除輸入框的高亮狀態
+        // 防止瀏覽器在重排（Relayout）過程中產生動畫殘留
         UIToolkit.removeHighlight(inputEl);
 
         containerDiv.dataset.hasScrollbar = String(hasScrollbar);
 
-        // 有滚动条时向左偏移，避开滚动条
+        // 有捲軸時向左偏移，避開捲軸
         const rightOffset = hasScrollbar ? '16px' : '4px';
         containerDiv.style.right = rightOffset;
     }
 
     /**
-     * 设置UI位置
-     * 支持 Vue node2.0 和 litegraph.js 两种渲染模式
-     * @param {Function} onComplete - 定位完成回调，接收boolean参数，true表示成功，false表示失败
+     * 設定UI位置
+     * 支援 Vue node2.0 和 litegraph.js 兩種渲染模式
+     * @param {Function} onComplete - 定位完成回撥，接收boolean引數，true表示成功，false表示失敗
      */
     _setupUIPosition(widget, inputEl, containerDiv, canvasContainerRect, inputWidget, onComplete) {
 
 
-        // 清理函数列表
+        // 清理函式列表
         widget._eventCleanupFunctions = widget._eventCleanupFunctions || [];
 
-        // 【关键修复】直接使用 widget.node 而不是通过 app.graph.getNodeById 查找
-        // 因为进入子图后 app.graph 已经切换到子图的 graph，无法找到主画布节点
+        // 【關鍵修復】直接使用 widget.node 而不是透過 app.graph.getNodeById 查詢
+        // 因為進入子圖後 app.graph 已經切換到子圖的 graph，無法找到主畫布節點
         const node = widget.node;
         if (!node) {
             logger.debug(`[定位] widget.node 不存在 | ID: ${widget.nodeId}`);
@@ -2620,7 +2706,7 @@ class PromptAssistant {
         }
 
 
-        // 使用真实的 inputWidget，用于适配 Subgraph 的 PromotedWidgetView 解包
+        // 使用真實的 inputWidget，用於適配 Subgraph 的 PromotedWidgetView 解包
         const widgetObj = inputWidget || {
             inputEl: inputEl,
             element: inputEl,
@@ -2628,60 +2714,60 @@ class PromptAssistant {
             id: widget.inputId
         };
 
-        // 使用 NodeMountService 进行带重试的容器查找
-        // Vue mode下需要更多重试次数和更长间隔
+        // 使用 NodeMountService 進行帶重試的容器查詢
+        // Vue mode下需要更多重試次數和更長間隔
         const isVueMode = typeof LiteGraph !== 'undefined' && LiteGraph.vueNodesMode === true;
         nodeMountService.findMountContainerWithRetry(node, widgetObj, {
             maxRetries: isVueMode ? 5 : 3,
             retryInterval: isVueMode ? 800 : 500
         }).then(containerInfo => {
             if (!containerInfo) {
-                // logger.debug(`[定位] 容器查找失败 | 节点ID: ${widget.nodeId}`);
+                // logger.debug(`[定位] 容器查詢失敗 | 節點ID: ${widget.nodeId}`);
                 if (onComplete) onComplete(false);
                 return;
             }
 
-            // 根据渲染模式应用不同的定位策略
+            // 根據渲染模式應用不同的定位策略
             if (containerInfo.mode === RENDER_MODE.VUE_NODES) {
                 this._applyVueNodesPositioning(widget, containerDiv, containerInfo);
             } else {
                 this._applyLitegraphPositioning(widget, containerDiv, containerInfo);
             }
 
-            // 保存渲染模式到widget，用于后续调整
+            // 儲存渲染模式到widget，用於後續調整
             widget._renderMode = containerInfo.mode;
 
-            // 触发回流确保样式生效
+            // 觸發迴流確保樣式生效
             void containerDiv.offsetWidth;
 
-            // 最终成功日志保持精简
-            logger.debug(`[定位] 成功 | ID: ${widget.nodeId} | 模式: ${containerInfo.mode} | 锚点: ${widget.container?.anchorPosition}`);
+            // 最終成功日誌保持精簡
+            logger.debug(`[定位] 成功 | ID: ${widget.nodeId} | 模式: ${containerInfo.mode} | 錨點: ${widget.container?.anchorPosition}`);
             if (onComplete) onComplete(true);
 
         }).catch(error => {
-            logger.error(`[定位] 异常 | 节点ID: ${widget.nodeId} | 错误: ${error.message}`);
+            logger.error(`[定位] 異常 | 節點ID: ${widget.nodeId} | 錯誤: ${error.message}`);
             if (onComplete) onComplete(false);
         });
     }
 
     /**
-     * Vue node2.0 模式下的定位逻辑
+     * Vue node2.0 模式下的定位邏輯
      */
     _applyVueNodesPositioning(widget, containerDiv, containerInfo) {
         let { container, textarea, nodeContainer, isNoteNode } = containerInfo;
 
-        // 【特殊处理】Note节点在Vue mode下可能需要二次查找textarea
+        // 【特殊處理】Note節點在Vue mode下可能需要二次查詢textarea
         if (!textarea && isNoteNode && nodeContainer) {
             const textareas = nodeContainer.querySelectorAll('textarea');
             if (textareas.length > 0) {
                 textarea = textareas[0];
                 container = textarea.parentElement;
             } else {
-                logger.warn(`[Vue定位] Note节点仍未找到textarea | 节点ID: ${widget.nodeId}`);
+                logger.warn(`[Vue定位] Note節點仍未找到textarea | 節點ID: ${widget.nodeId}`);
             }
         }
 
-        // 定期更新输入框引用及事件绑定
+        // 定期更新輸入框引用及事件繫結
         if (textarea && textarea !== widget.inputEl) {
             widget.inputEl = textarea;
             widget.text_element = textarea;
@@ -2727,7 +2813,7 @@ class PromptAssistant {
             UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
         }
 
-        // 防重复挂载检查
+        // 防重複掛載檢查
         if (textarea && textarea._promptAssistantMounted && textarea._promptAssistantWidgetKey !== widget.widgetKey) {
             this._cleanupRedundantWidget(widget);
             return;
@@ -2762,7 +2848,7 @@ class PromptAssistant {
     }
 
     /**
-     * 清理冗余的 Widget 实例（当由于并发原因导致重复创建时）
+     * 清理冗餘的 Widget 例項（當由於併發原因導致重複建立時）
      * @private
      */
     _cleanupRedundantWidget(widget) {
@@ -2775,50 +2861,50 @@ class PromptAssistant {
     }
 
     /**
-     * litegraph.js 模式下的定位逻辑
-     * 【修复】添加后备事件绑定逻辑，与 Vue mode 保持一致
+     * litegraph.js 模式下的定位邏輯
+     * 【修復】新增後備事件繫結邏輯，與 Vue mode 保持一致
      */
     _applyLitegraphPositioning(widget, containerDiv, containerInfo) {
         const { container: domWidgetContainer, textarea } = containerInfo;
 
-        // 【关键修复】确保 inputEl 引用正确
+        // 【關鍵修復】確保 inputEl 引用正確
         if (textarea && textarea !== widget.inputEl) {
             widget.inputEl = textarea;
             widget.text_element = textarea;
 
-            // 更新全局输入框映射
+            // 更新全域性輸入框對映
             if (window.PromptAssistantInputWidgetMap && window.PromptAssistantInputWidgetMap[widget.widgetKey]) {
                 window.PromptAssistantInputWidgetMap[widget.widgetKey].inputEl = textarea;
             }
 
-            // logger.debug(`[Litegraph定位] 更新inputEl引用 | 节点ID: ${widget.nodeId}`);
+            // logger.debug(`[Litegraph定位] 更新inputEl引用 | 節點ID: ${widget.nodeId}`);
         }
 
-        // 【关键修复】确保事件绑定（与 Vue mode 一致的后备逻辑）
+        // 【關鍵修復】確保事件繫結（與 Vue mode 一致的後備邏輯）
         const inputEl = widget.inputEl || textarea;
 
-        // 使用 widget 级别的 flag 判断
+        // 使用 widget 等級的 flag 判斷
         const isBound = widget._inputEventsBound;
 
-        // 精简定位开始日志
-        // logger.debug(`[_setupUIPosition] 开始定位 | 节点ID: ${widget.nodeId}`);
-        // logger.debug(`[Litegraph定位] 事件绑定检查 | 节点ID: ${widget.nodeId} | inputEl存在: ${!!inputEl} | isBound: ${isBound}`);
+        // 精簡定位開始日誌
+        // logger.debug(`[_setupUIPosition] 開始定位 | 節點ID: ${widget.nodeId}`);
+        // logger.debug(`[Litegraph定位] 事件繫結檢查 | 節點ID: ${widget.nodeId} | inputEl存在: ${!!inputEl} | isBound: ${isBound}`);
 
-        // 如果没有绑定，则绑定事件
+        // 如果沒有繫結，則繫結事件
         if (inputEl && !isBound) {
-            // 如果是遗留标记，记录日志
+            // 如果是遺留標記，記錄日誌
             if (inputEl._promptAssistantBound) {
-                logger.debug(`[Litegraph定位] 检测到遗留标记，重新绑定 | 节点ID: ${widget.nodeId}`);
+                logger.debug(`[Litegraph定位] 檢測到遺留標記，重新繫結 | 節點ID: ${widget.nodeId}`);
             }
 
             inputEl._promptAssistantBound = true;
-            widget._inputEventsBound = true; // 设置标记
+            widget._inputEventsBound = true; // 設定標記
             widget._eventCleanupFunctions = widget._eventCleanupFunctions || [];
-            // logger.debug(`[Litegraph定位] 开始绑定事件 | 节点ID: ${widget.nodeId}`);
+            // logger.debug(`[Litegraph定位] 開始繫結事件 | 節點ID: ${widget.nodeId}`);
 
-            // 绑定blur事件用于历史记录
+            // 繫結blur事件用於歷史記錄
             const removeBlurListener = EventManager.addDOMListener(inputEl, 'blur', async () => {
-                // logger.debug(`[Litegraph] 历史写入准备 | 原因：失焦事件触发 node_id=${widget.nodeId} input_id=${widget.inputId}`);
+                // logger.debug(`[Litegraph] 歷史寫入準備 | 原因：失焦事件觸發 node_id=${widget.nodeId} input_id=${widget.inputId}`);
                 HistoryCacheService.addHistory({
                     workflow_id: widget.nodeInfo?.workflow_id || '',
                     node_id: widget.nodeId,
@@ -2827,14 +2913,14 @@ class PromptAssistant {
                     operation_type: 'input',
                     timestamp: Date.now()
                 });
-                // 重置撤销状态
+                // 重置撤銷狀態
                 HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, inputEl.value);
-                // 更新按钮状态
+                // 更新按鈕狀態
                 UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
             });
             widget._eventCleanupFunctions.push(removeBlurListener);
 
-            // 绑定input事件用于实时更新按钮状态
+            // 繫結input事件用於實時更新按鈕狀態
             const removeInputListener = EventManager.addDOMListener(inputEl, 'input', () => {
                 UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
                 this._adjustPositionForScrollbar(widget, inputEl);
@@ -2847,16 +2933,16 @@ class PromptAssistant {
             }
 
             UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
-            // logger.debug(`[Litegraph定位] 事件绑定完成 | 节点ID: ${widget.nodeId}`);
+            // logger.debug(`[Litegraph定位] 事件繫結完成 | 節點ID: ${widget.nodeId}`);
         } else if (inputEl && inputEl._promptAssistantBound) {
-            // 已绑定，只更新按钮状态
+            // 已繫結，只更新按鈕狀態
             UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
         }
 
-        // 【防重复挂载检查】检查 inputEl 是否已被小助手绑定
+        // 【防重複掛載檢查】檢查 inputEl 是否已被小助手繫結
         if (inputEl && inputEl._promptAssistantMounted) {
-            logger.debug(`[Litegraph定位] 跳过挂载 | 原因: inputEl 已被其他小助手绑定 | 节点ID: ${widget.nodeId}`);
-            // 清理当前 widget 实例（因为无法正确挂载）
+            logger.debug(`[Litegraph定位] 跳過掛載 | 原因: inputEl 已被其他小助手繫結 | 節點ID: ${widget.nodeId}`);
+            // 清理目前 widget 例項（因為無法正確掛載）
             if (widget.widgetKey && PromptAssistant.instances.has(widget.widgetKey)) {
                 PromptAssistant.instances.delete(widget.widgetKey);
             }
@@ -2866,11 +2952,11 @@ class PromptAssistant {
             return;
         }
 
-        // 【防重复挂载检查】检查容器内是否已存在小助手元素
+        // 【防重複掛載檢查】檢查容器內是否已存在小助手元素
         const existingAssistant = domWidgetContainer.querySelector('.assistant-container-common');
         if (existingAssistant) {
-            logger.debug(`[Litegraph定位] 跳过挂载 | 原因: 容器内已存在小助手 | 节点ID: ${widget.nodeId}`);
-            // 清理当前 widget 实例（因为无法正确挂载）
+            logger.debug(`[Litegraph定位] 跳過掛載 | 原因: 容器內已存在小助手 | 節點ID: ${widget.nodeId}`);
+            // 清理目前 widget 例項（因為無法正確掛載）
             if (widget.widgetKey && PromptAssistant.instances.has(widget.widgetKey)) {
                 PromptAssistant.instances.delete(widget.widgetKey);
             }
@@ -2880,93 +2966,93 @@ class PromptAssistant {
             return;
         }
 
-        // 在 inputEl 上添加挂载标记
+        // 在 inputEl 上新增掛載標記
         if (inputEl) {
             inputEl._promptAssistantMounted = true;
             inputEl._promptAssistantWidgetKey = widget.widgetKey;
         }
 
-        // 确保 dom-widget 容器有相对定位
+        // 確保 dom-widget 容器有相對定位
         const containerPosition = window.getComputedStyle(domWidgetContainer).position;
         if (containerPosition === 'static') {
             domWidgetContainer.style.position = 'relative';
         }
 
-        // 标准模式使用绝对定位
+        // 標準模式使用絕對定位
         containerDiv.style.position = 'absolute';
 
 
 
-        // 直接添加到dom-widget容器
+        // 直接新增到dom-widget容器
         domWidgetContainer.appendChild(containerDiv);
 
-        // 触发回流，确保样式更新
+        // 觸發迴流，確保樣式更新
         void containerDiv.offsetWidth;
 
-        // 挂载完成后检测并调整滚动条位置
+        // 掛載完成後檢測並調整捲軸位置
         if (inputEl) {
             requestAnimationFrame(() => this._adjustPositionForScrollbar(widget, inputEl, true));
         }
     }
 
     /**
-     * 清理单个实例的资源
+     * 清理單個例項的資源
      */
     _cleanupInstance(instance, instanceKey, skipRemove = false) {
         try {
-            // 检查实例是否有效
+            // 檢查例項是否有效
             if (!instance) {
-                logger.debug(`实例清理 | 结果:跳过 | 实例:${instanceKey || 'unknown'} | 原因:实例不存在`);
+                logger.debug(`例項清理 | 結果:跳過 | 例項:${instanceKey || 'unknown'} | 原因:例項不存在`);
                 return;
             }
 
-            // 标记实例为已销毁
+            // 標記例項為已銷燬
             instance.isDestroyed = true;
 
-            // 1. 重置所有按钮状态
+            // 1. 重置所有按鈕狀態
             if (instance.buttons) {
                 Object.keys(instance.buttons).forEach(buttonId => {
                     try {
                         const button = instance.buttons[buttonId];
                         if (button) {
-                            // 移除所有状态类
+                            // 移除所有狀態類
                             button.classList.remove('button-active', 'button-processing', 'button-disabled');
-                            // 移除所有事件监听器
+                            // 移除所有事件監聽器
                             button.replaceWith(button.cloneNode(true));
                         }
                     } catch (err) {
-                        logger.debug(`按钮清理 | 按钮:${buttonId} | 错误:${err.message}`);
+                        logger.debug(`按鈕清理 | 按鈕:${buttonId} | 錯誤:${err.message}`);
                     }
                 });
-                // 清空按钮引用
+                // 清空按鈕引用
                 instance.buttons = {};
             }
 
-            // 2. 清理事件监听器
+            // 2. 清理事件監聽器
             if (instance.cleanupListeners && typeof instance.cleanupListeners === 'function') {
                 try {
                     instance.cleanupListeners();
                 } catch (err) {
-                    logger.debug(`监听器清理 | 错误:${err.message}`);
+                    logger.debug(`監聽器清理 | 錯誤:${err.message}`);
                 }
             }
 
-            // 3. 清理所有保存的事件清理函数
+            // 3. 清理所有儲存的事件清理函式
             if (instance._eventCleanupFunctions && Array.isArray(instance._eventCleanupFunctions)) {
                 instance._eventCleanupFunctions.forEach(cleanup => {
                     if (typeof cleanup === 'function') {
                         try {
                             cleanup();
                         } catch (err) {
-                            logger.debug(`事件清理 | 错误:${err.message}`);
+                            logger.debug(`事件清理 | 錯誤:${err.message}`);
                         }
                     }
                 });
                 instance._eventCleanupFunctions = [];
             }
 
-            // 3.5【关键修复】重置 inputEl 上的事件绑定标记
-            // 确保模式切换后可以重新绑定事件
+            // 3.5【關鍵修復】重置 inputEl 上的事件繫結標記
+            // 確保模式切換後可以重新繫結事件
             if (instance.inputEl && instance.inputEl._promptAssistantBound) {
                 instance.inputEl._promptAssistantBound = false;
             }
@@ -2974,8 +3060,8 @@ class PromptAssistant {
                 instance.text_element._promptAssistantBound = false;
             }
 
-            // 3.6【防重复挂载修复】重置 textarea 上的挂载标记
-            // 确保清理后可以重新挂载小助手
+            // 3.6【防重複掛載修復】重置 textarea 上的掛載標記
+            // 確保清理後可以重新掛載小助手
             if (instance.inputEl && instance.inputEl._promptAssistantMounted) {
                 instance.inputEl._promptAssistantMounted = false;
                 delete instance.inputEl._promptAssistantWidgetKey;
@@ -2985,15 +3071,15 @@ class PromptAssistant {
                 delete instance.text_element._promptAssistantWidgetKey;
             }
 
-            // 同时重置 widget 级别的标记
+            // 同時重置 widget 等級的標記
             instance._undoStateInitialized = false;
-            instance._inputEventsBound = false; // 重置输入事件绑定标记
+            instance._inputEventsBound = false; // 重置輸入事件繫結標記
 
 
-            // 4. 从DOM中移除元素
+            // 4. 從DOM中移除元素
             if (instance.element) {
                 try {
-                    // 确保在移除元素前清理所有子元素的事件
+                    // 確保在移除元素前清理所有子元素的事件
                     const allButtons = instance.element.querySelectorAll('button');
                     allButtons.forEach(button => {
                         button.replaceWith(button.cloneNode(true));
@@ -3008,72 +3094,72 @@ class PromptAssistant {
                         instance.element.parentNode.removeChild(instance.element);
                     }
                 } catch (err) {
-                    logger.debug(`DOM元素清理 | 错误:${err.message}`);
+                    logger.debug(`DOM元素清理 | 錯誤:${err.message}`);
                 }
             }
 
-            // 5. 清理输入框映射
+            // 5. 清理輸入框對映
             if (window.PromptAssistantInputWidgetMap && instanceKey) {
                 try {
                     delete window.PromptAssistantInputWidgetMap[instanceKey];
                 } catch (err) {
-                    logger.debug(`输入框映射清理 | 错误:${err.message}`);
+                    logger.debug(`輸入框對映清理 | 錯誤:${err.message}`);
                 }
             }
 
-            // 6. 清理弹窗状态
+            // 6. 清理彈窗狀態
             if (window.FEATURES && window.FEATURES.updateButtonsVisibility) {
                 try {
                     window.FEATURES.updateButtonsVisibility();
                 } catch (err) {
-                    logger.debug(`按钮可见性更新 | 错误:${err.message}`);
+                    logger.debug(`按鈕可見性更新 | 錯誤:${err.message}`);
                 }
             }
 
-            // 7. 从实例集合中移除（除非明确指定跳过）
+            // 7. 從例項集合中移除（除非明確指定跳過）
             if (!skipRemove && instanceKey) {
                 try {
                     PromptAssistant.instances.delete(instanceKey);
                 } catch (err) {
-                    logger.debug(`实例集合清理 | 错误:${err.message}`);
+                    logger.debug(`例項集合清理 | 錯誤:${err.message}`);
                 }
             }
 
-            // 8. 清理实例属性
+            // 8. 清理例項屬性
             try {
                 Object.keys(instance).forEach(key => {
                     try {
                         delete instance[key];
                     } catch (err) {
-                        logger.debug(`属性清理 | 属性:${key} | 错误:${err.message}`);
+                        logger.debug(`屬性清理 | 屬性:${key} | 錯誤:${err.message}`);
                     }
                 });
             } catch (err) {
-                logger.debug(`属性清理 | 错误:${err.message}`);
+                logger.debug(`屬性清理 | 錯誤:${err.message}`);
             }
 
-            // logger.debug(`实例清理 | 结果:成功 | 实例:${instanceKey || 'unknown'}`);
+            // logger.debug(`例項清理 | 結果:成功 | 例項:${instanceKey || 'unknown'}`);
         } catch (error) {
-            logger.error(`实例清理失败 | 实例:${instanceKey || 'unknown'} | 错误:${error.message}`);
+            logger.error(`例項清理失敗 | 例項:${instanceKey || 'unknown'} | 錯誤:${error.message}`);
         }
     }
 
     /**
-     * 设置按钮右键菜单
-     * @param {HTMLElement} button 按钮元素
-     * @param {Function} getMenuItems 获取菜单项的函数
-     * @param {Object} widget 小助手实例
+     * 設定按鈕右鍵選單
+     * @param {HTMLElement} button 按鈕元素
+     * @param {Function} getMenuItems 取得選單項的函式
+     * @param {Object} widget 小助手例項
      */
     _setupButtonContextMenu(button, getMenuItems, widget) {
         if (!button || typeof getMenuItems !== 'function') return;
 
-        // 设置右键菜单
+        // 設定右鍵選單
         const cleanup = buttonMenu.setupButtonMenu(button, () => {
-            // 调用getMenuItems函数获取菜单项，传入widget作为上下文
+            // 呼叫getMenuItems函式取得選單項，傳入widget作為上下文
             return getMenuItems(widget);
         }, { widget, buttonElement: button });
 
-        // 保存清理函数到widget的事件清理函数列表中
+        // 儲存清理函式到widget的事件清理函式列表中
         if (cleanup) {
             widget._eventCleanupFunctions = widget._eventCleanupFunctions || [];
             widget._eventCleanupFunctions.push(cleanup);
@@ -3081,8 +3167,8 @@ class PromptAssistant {
     }
 }
 
-// 创建单例实例
+// 建立單例例項
 const promptAssistant = new PromptAssistant();
 
-// 导出
+// 匯出
 export { promptAssistant, PromptAssistant };

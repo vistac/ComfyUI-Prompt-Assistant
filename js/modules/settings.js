@@ -1,6 +1,6 @@
 /**
- * 小助手设置服务
- * 负责管理小助手的设置选项，提供开关控制功能
+ * 小助手設定服務
+ * 負責管理小助手的設定選項，提供開關控制功能
  */
 
 import { app } from "../../../../scripts/app.js";
@@ -24,7 +24,8 @@ import {
     LANGUAGE_OPTIONS
 } from "../utils/uiI18n.js";
 
-import { apiConfigManager } from "./apiConfigManager.js";
+import { createProviderSettingsWidget } from "./providerSettings.js";
+import { createComfySelect } from "./comfySelect.js";
 import { rulesConfigManager } from "./rulesConfigManager.js";
 import {
     createSettingsDialog,
@@ -36,7 +37,7 @@ import {
     createLoadingButton
 } from "./uiComponents.js";
 
-// 标记是否是首次加载页面
+// 標記是否是首次載入頁面
 let isFirstLoad = true;
 
 function localizeSettingsPayload(payload) {
@@ -71,47 +72,43 @@ function localizeSettingsPayload(payload) {
     return localized;
 }
 
-// ---服务选择器配置---
+// ---服務選擇器設定---
 const SERVICE_TYPES = {
     translate: {
-        name: tUI('翻译'),
+        name: tUI('翻譯'),
         configEndpoint: '/config/translate',
         serviceType: 'translate',
         filterKey: 'llm_models',
-        includeBaidu: true
     },
     llm: {
-        name: tUI('提示词优化'),
+        name: tUI('提示詞優化'),
         configEndpoint: '/config/llm',
         serviceType: 'llm',
         filterKey: 'llm_models',
-        includeBaidu: false
     },
     vlm: {
-        name: tUI('图像反推'),
+        name: tUI('影像反推'),
         configEndpoint: '/config/vision',
         serviceType: 'vlm',
         filterKey: 'vlm_models',
-        includeBaidu: false
     }
 };
 
-// ---服务选择器---
+// ---服務選擇器---
 const serviceSelector = {
     _servicesCache: null,
     _cacheTime: 0,
-    _cacheDuration: 2000, // 缓存2秒
+    _cacheDuration: 2000,
+    _modelCache: new Map(),
+    _modelCacheDuration: 30000,
 
-    /**
-     * 清除服务缓存
-     */
     clearCache() {
         this._servicesCache = null;
         this._cacheTime = 0;
-        logger.debug('服务列表缓存已清除');
+        this._modelCache.clear();
+        logger.debug('服務與模型列表快取已清除');
     },
 
-    // 获取服务列表（带缓存）
     async getServices(forceRefresh = false) {
         const now = Date.now();
         if (!forceRefresh && this._servicesCache && (now - this._cacheTime) < this._cacheDuration) {
@@ -129,108 +126,169 @@ const serviceSelector = {
                 }
             }
         } catch (error) {
-            logger.error(`获取服务列表失败: ${error.message}`);
+            logger.error(`取得服務列表失敗: ${error.message}`);
         }
         return [];
     },
 
-    // 获取指定类型的当前服务ID
+    filterKey(type) {
+        return type === 'vlm' ? 'vlm_models' : 'llm_models';
+    },
+
+    apiModelKey(type) {
+        return type === 'vlm' ? 'vlm' : 'llm';
+    },
+
+    serviceById(services, serviceId) {
+        return services.find((service) => service.id === serviceId) || null;
+    },
+
+    configuredModels(service, type) {
+        const models = service?.[this.filterKey(type)] || [];
+        return models
+            .map((item) => (typeof item === 'string' ? item : item?.name))
+            .filter(Boolean);
+    },
+
+    defaultModel(service, type) {
+        const models = service?.[this.filterKey(type)] || [];
+        const chosen = models.find((item) => item && item.is_default) || models[0];
+        if (!chosen) return '';
+        return typeof chosen === 'string' ? chosen : chosen.name || '';
+    },
+
     async getCurrentService(type) {
         const config = SERVICE_TYPES[type];
-        if (!config) return null;
+        if (!config) return { serviceId: '', model: '' };
 
         try {
             const response = await fetch(APIService.getApiUrl(config.configEndpoint));
             if (response.ok) {
                 const data = await response.json();
-                return data.provider || null;
+                return {
+                    serviceId: data.provider || '',
+                    model: data.model || '',
+                };
             }
         } catch (error) {
-            logger.error(`获取${config.name}当前服务失败: ${error.message}`);
+            logger.error(`取得${config.name}目前服務失敗: ${error.message}`);
         }
-        return null;
+        return { serviceId: '', model: '' };
     },
 
-    // 设置指定类型的服务
-    async setCurrentService(type, serviceId) {
+    async setCurrentService(type, serviceId, model) {
         const config = SERVICE_TYPES[type];
-        if (!config) return false;
+        if (!config || !serviceId) return false;
 
         try {
+            const body = {
+                service_type: config.serviceType,
+                service_id: serviceId,
+            };
+            if (model) body.model_name = model;
             const response = await fetch(APIService.getApiUrl('/services/current'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    service_type: config.serviceType,
-                    service_id: serviceId
-                })
+                body: JSON.stringify(body),
             });
 
             if (response.ok) {
-                logger.log(`${config.name}服务切换 | 服务ID: ${serviceId}`);
-
-                // 派发全局事件通知其他组件同步
+                logger.log(`${config.name}服務切換 | 服務ID: ${serviceId} | 模型: ${model || '(預設)'}`);
                 window.dispatchEvent(new CustomEvent('pa-service-changed', {
-                    detail: { service_type: config.serviceType, service_id: serviceId }
+                    detail: { service_type: config.serviceType, service_id: serviceId, model_name: model }
                 }));
-
                 return true;
             }
         } catch (error) {
-            logger.error(`切换${config.name}服务失败: ${error.message}`);
+            logger.error(`切換${config.name}服務失敗: ${error.message}`);
         }
         return false;
     },
 
-    // 获取指定类型可用的服务选项列表
-    async getServiceOptions(type) {
+    async getAvailableModels(type, serviceId, forceRefresh = false) {
         const config = SERVICE_TYPES[type];
-        if (!config) return [];
+        if (!config || !serviceId) return [];
 
-        const services = await this.getServices();
-        const options = [];
-
-        // 添加百度翻译选项（仅翻译类型）
-        if (config.includeBaidu) {
-            options.push({ value: 'baidu', text: tUI('百度翻译') });
+        const cacheKey = `${type}:${serviceId}`;
+        const now = Date.now();
+        const cached = this._modelCache.get(cacheKey);
+        if (!forceRefresh && cached && (now - cached.time) < this._modelCacheDuration) {
+            return cached.models;
         }
 
-        // 过滤并添加其他服务
-        services
-            .filter(service => {
-                const models = service[config.filterKey];
-                return models && models.length > 0;
-            })
-            .forEach(service => {
-                options.push({
-                    value: service.id,
-                    text: service.name || service.id
-                });
-            });
+        let names = [];
+        try {
+            const response = await fetch(
+                APIService.getApiUrl(`/services/${encodeURIComponent(serviceId)}/models?model_type=${this.apiModelKey(type)}`)
+            );
+            if (response.ok) {
+                const data = await response.json();
+                const models = data.models?.[this.apiModelKey(type)] || [];
+                names = models
+                    .map((item) => (typeof item === 'string' ? item : item?.name))
+                    .filter(Boolean);
+            }
+        } catch (error) {
+            logger.warn(`取得 ${serviceId} 模型列表失敗，改用已設定模型: ${error.message}`);
+        }
 
-        return options;
-    }
+        if (!names.length) {
+            const services = await this.getServices();
+            names = this.configuredModels(this.serviceById(services, serviceId), type);
+        }
+
+        const unique = [...new Set(names)];
+        this._modelCache.set(cacheKey, { time: now, models: unique });
+        return unique;
+    },
+
+    async ensureModel(serviceId, modelType, modelName) {
+        if (!serviceId || !modelName) return;
+        const resolvedType = modelType === 'vlm' ? 'vlm' : 'llm';
+
+        try {
+            const detailResponse = await fetch(APIService.getApiUrl(`/services/${encodeURIComponent(serviceId)}`));
+            if (!detailResponse.ok) return;
+            const detail = await detailResponse.json();
+            const service = detail.service || {};
+            const exists = this.configuredModels(service, resolvedType).includes(modelName);
+            if (!exists) {
+                await fetch(APIService.getApiUrl(`/services/${encodeURIComponent(serviceId)}/models`), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        model_type: resolvedType,
+                        model_name: modelName,
+                        temperature: 0.7,
+                        top_p: 0.9,
+                        max_tokens: 4096,
+                    }),
+                });
+            }
+        } catch (error) {
+            logger.error(`加入模型失敗: ${error.message}`);
+            throw error;
+        }
+    },
 };
 
-// 将服务选择器挂载到全局 app 对象，方便其他模块（如 PromptAssistant.js, imageCaption.js）调用，
-// 同时避免模块间的循环引用问题。
 app.paServiceSelector = serviceSelector;
 
-// ---版本检查工具函数---
+// ---版本檢查工具函式---
 
-// 版本检查状态缓存
+// 版本檢查狀態快取
 let versionCheckCache = {
-    checked: false,        // 是否已检查过
-    latestVersion: null,   // 最新版本号
+    checked: false,        // 是否已檢查過
+    latestVersion: null,   // 最新版本號
     hasUpdate: false       // 是否有更新
 };
 
 /**
- * 从 jsDelivr 获取最新版本号（通过读取 pyproject.toml）
- * @returns {Promise<string|null>} 返回最新版本号，格式如 "1.2.3"，失败返回 null
+ * 從 jsDelivr 取得最新版本號（透過讀取 pyproject.toml）
+ * @returns {Promise<string|null>} 返回最新版本號，格式如 "1.2.3"，失敗返回 null
  */
 async function fetchLatestVersion() {
-    // 如果已经检查过，直接返回缓存结果
+    // 如果已經檢查過，直接返回快取結果
     if (versionCheckCache.checked) {
         return versionCheckCache.latestVersion;
     }
@@ -241,7 +299,7 @@ async function fetchLatestVersion() {
         });
 
         if (!response.ok) {
-            logger.warn(`[版本检查] 请求失败: ${response.status}`);
+            logger.warn(`[版本檢查] 請求失敗: ${response.status}`);
             versionCheckCache.checked = true;
             return null;
         }
@@ -250,30 +308,30 @@ async function fetchLatestVersion() {
         const versionMatch = tomlContent.match(/^version\s*=\s*["']([^"']+)["']/m);
         const version = versionMatch ? versionMatch[1] : null;
 
-        // 缓存检查结果
+        // 快取檢查結果
         versionCheckCache.checked = true;
         versionCheckCache.latestVersion = version;
 
         return version;
     } catch (error) {
-        logger.warn(`[版本检查] 获取失败: ${error.message}`);
+        logger.warn(`[版本檢查] 取得失敗: ${error.message}`);
         versionCheckCache.checked = true;
         return null;
     }
 }
 
 /**
- * 比较两个版本号
- * @param {string} v1 - 第一个版本号
- * @param {string} v2 - 第二个版本号
+ * 比較兩個版本號
+ * @param {string} v1 - 第一個版本號
+ * @param {string} v2 - 第二個版本號
  * @returns {number} v1 > v2 返回 1，v1 < v2 返回 -1，v1 === v2 返回 0
  */
 function compareVersion(v1, v2) {
-    // 将版本号分割为数字数组
+    // 將版本號分割為數字陣列
     const parts1 = v1.split('.').map(n => parseInt(n, 10) || 0);
     const parts2 = v2.split('.').map(n => parseInt(n, 10) || 0);
 
-    // 确保两个数组长度相同
+    // 確保兩個陣列長度相同
     const maxLength = Math.max(parts1.length, parts2.length);
 
     for (let i = 0; i < maxLength; i++) {
@@ -288,182 +346,151 @@ function compareVersion(v1, v2) {
 }
 
 
-// ====================== 设置管理 ======================
+// ====================== 設定管理 ======================
 
 /**
- * 显示API配置弹窗
- */
-function showAPIConfigModal() {
-    try {
-        // 调用API配置管理器的显示弹窗方法
-        apiConfigManager.showAPIConfigModal();
-    } catch (error) {
-        logger.error(`打开API配置弹窗失败: ${error.message}`);
-        app.extensionManager.toast.add({
-            severity: "error",
-            summary: tUI("打开配置失败"),
-            detail: error.message || tUI("打开配置弹窗过程中发生错误"),
-            life: 3000
-        });
-    }
-}
-
-/**
- * 显示规则配置弹窗
- */
-function showRulesConfigModal() {
-    try {
-        // 调用规则配置管理器的显示弹窗方法
-        rulesConfigManager.showRulesConfigModal();
-    } catch (error) {
-        logger.error(`打开规则配置弹窗失败: ${error.message}`);
-        app.extensionManager.toast.add({
-            severity: "error",
-            summary: tUI("打开配置失败"),
-            detail: error.message || tUI("打开配置弹窗过程中发生错误"),
-            life: 3000
-        });
-    }
-}
-
-/**
- * 创建服务选择器下拉框
- * @param {string} type - 服务类型: 'translate' | 'llm' | 'vlm'
- * @param {string} label - 显示名称
- * @returns {HTMLElement} 设置行元素
+ * 建立服務選擇器下拉框
+ * @param {string} type - 服務型別: 'translate' | 'llm' | 'vlm'
+ * @param {string} label - 顯示名稱
+ * @returns {HTMLElement} 設定行元素
  */
 function createServiceSelector(type, label) {
-    const row = document.createElement("tr");
-    row.className = "promptwidget-settings-row";
+    const pair = document.createElement("div");
+    pair.className = "pa-service-pair";
 
-    const labelCell = document.createElement("td");
-    labelCell.className = "comfy-menu-label";
-    row.appendChild(labelCell);
+    const providerSelect = createComfySelect({ ariaLabel: `${label} Provider` });
+    const modelSelect = createComfySelect({ ariaLabel: `${label} Model` });
+    pair.append(providerSelect.element, modelSelect.element);
 
-    const selectCell = document.createElement("td");
+    const state = {
+        services: [],
+        generation: 0,
+        applying: false,
+        providerHasOptions: false,
+        modelHasOptions: false,
+    };
 
-    // 创建加载占位容器
-    const container = document.createElement("div");
-    container.style.minWidth = "180px";
-    container.innerHTML = `<span style="color: var(--p-text-muted-color); font-size: 12px;">${tUI("加载中...")}</span>`;
+    const fillSelect = (select, options, selected, emptyText, key) => {
+        select.setOptions(options, selected, emptyText);
+        state[key] = options.length > 0;
+        select.setDisabled(!state[key]);
+    };
 
-    selectCell.appendChild(container);
-    row.appendChild(selectCell);
+    const setSelectsBusy = (busy) => {
+        providerSelect.setDisabled(busy || !state.providerHasOptions);
+        modelSelect.setDisabled(busy || !state.modelHasOptions);
+    };
 
-    let currentOptions = []; // 存储当前选项引用
-    let updateDropdownOptions = null; // 存储更新函数
+    const chooseProvider = (services, currentId) => {
+        if (currentId && services.some((service) => service.id === currentId)) return currentId;
+        const withModels = services.find((service) => serviceSelector.configuredModels(service, type).length > 0);
+        return (withModels || services[0])?.id || "";
+    };
 
-    /**
-     * 更新下拉框内容
-     * @param {boolean} force - 是否强制刷新数据
-     */
-    const updateContent = async (force = false) => {
+    const applySelection = async (serviceId, modelName) => {
+        if (!serviceId || !modelName || state.applying) return;
+        state.applying = true;
+        setSelectsBusy(true);
         try {
-            if (force) {
-                // 如果是强制刷新（如配置变更或点击触发），先清除缓存
-                serviceSelector.clearCache();
-            }
-
-            // 获取服务列表和当前选中的服务
-            const [options, currentService] = await Promise.all([
-                serviceSelector.getServiceOptions(type),
-                serviceSelector.getCurrentService(type)
-            ]);
-
-            // 如果已经存在下拉框实例，则尝试增量更新
-            if (updateDropdownOptions) {
-                updateDropdownOptions(options, currentService);
-                currentOptions = options;
-                return;
-            }
-
-            // ---首次加载逻辑---
-            container.innerHTML = '';
-
-            if (options.length === 0) {
-                container.innerHTML = `<span style="color: var(--p-text-muted-color); font-size: 12px;">${tUI("暂无可用服务")}</span>`;
-                return;
-            }
-
-            currentOptions = options;
-            const res = createSelectGroup(label, options, currentService, { showLabel: false });
-            const { group, select } = res;
-            updateDropdownOptions = res.updateOptions;
-
-            // 将 group 的子元素添加到容器
-            while (group.firstChild) {
-                container.appendChild(group.firstChild);
-            }
-
-            // 监听点击/按下事件：当用户准备点击下拉框时，尝试静默同步最新配置
-            const dropdownContainer = container.querySelector('.pa-dropdown');
-            if (dropdownContainer) {
-                dropdownContainer.addEventListener('mousedown', () => {
-                    // 点击时触发刷新，但不显示“同步中”以避免干扰 UI
-                    updateContent(true);
-                });
-            }
-
-            // 监听变更事件
-            select.addEventListener('change', async () => {
-                const newValue = select.value;
-                if (!newValue) return;
-
-                const dropdown = container.querySelector('.pa-dropdown');
-                if (dropdown) {
-                    dropdown.style.opacity = '0.6';
-                    dropdown.style.pointerEvents = 'none';
-                }
-
-                try {
-                    const success = await serviceSelector.setCurrentService(type, newValue);
-                    if (success) {
-                        logger.log(`设置${label}服务 | 服务: ${newValue}`);
-                    } else {
-                        logger.error(`设置${label}服务失败`);
-                        const oldValue = await serviceSelector.getCurrentService(type);
-                        if (oldValue && updateDropdownOptions) {
-                            updateDropdownOptions(currentOptions, oldValue);
-                        }
-                    }
-                } catch (error) {
-                    logger.error(`设置${label}服务异常: ${error.message}`);
-                } finally {
-                    if (dropdown) {
-                        dropdown.style.opacity = '';
-                        dropdown.style.pointerEvents = '';
-                    }
-                }
-            });
-
+            await serviceSelector.ensureModel(serviceId, type, modelName);
+            const success = await serviceSelector.setCurrentService(type, serviceId, modelName);
+            if (!success) logger.error(`設定${label}服務失敗`);
         } catch (error) {
-            logger.error(`同步${label}配置失败: ${error.message}`);
-            if (!updateDropdownOptions) {
-                container.innerHTML = `<span style="color: var(--p-red-400); font-size: 12px;">${tUI("加载失败")}</span>`;
-            }
+            logger.error(`設定${label}服務異常: ${error.message}`);
+        } finally {
+            state.applying = false;
+            setSelectsBusy(false);
         }
     };
 
-    // 初始加载
-    updateContent();
+    const loadModelOptions = async (serviceId, preferredModel, apply) => {
+        const generation = ++state.generation;
+        const service = state.services.find((item) => item.id === serviceId);
+        if (!service) {
+            fillSelect(modelSelect, [], "", "尚無可用模型", "modelHasOptions");
+            return;
+        }
 
-    // 监听配置更新事件（当 API 配置管理器修改配置后触发）
+        state.modelHasOptions = false;
+        modelSelect.setDisabled(true);
+        let names = [];
+        try {
+            names = await serviceSelector.getAvailableModels(type, serviceId);
+        } catch (error) {
+            logger.warn(`取得${label}模型失敗: ${error.message}`);
+        }
+        if (generation !== state.generation) return;
+
+        const configured = serviceSelector.configuredModels(service, type);
+        const allNames = [...new Set([...names, ...configured, ...(preferredModel ? [preferredModel] : [])])];
+        const selected = allNames.includes(preferredModel)
+            ? preferredModel
+            : (serviceSelector.defaultModel(service, type) || allNames[0] || "");
+
+        fillSelect(
+            modelSelect,
+            allNames.map((name) => ({ value: name, text: name })),
+            selected,
+            "尚無可用模型",
+            "modelHasOptions",
+        );
+
+        if (apply && selected) {
+            await applySelection(serviceId, selected);
+        }
+    };
+
+    const updateContent = async (force = false) => {
+        if (state.applying) return;
+        try {
+            if (force) serviceSelector.clearCache();
+            const [services, current] = await Promise.all([
+                serviceSelector.getServices(force),
+                serviceSelector.getCurrentService(type),
+            ]);
+            state.services = services;
+
+            const providerOptions = services.map((service) => ({
+                value: service.id,
+                text: service.name || service.id,
+            }));
+            const providerId = chooseProvider(services, current.serviceId);
+            fillSelect(providerSelect, providerOptions, providerId, "尚無可用 Provider", "providerHasOptions");
+
+            const selectedProvider = providerSelect.getValue();
+            const preferredModel = current.serviceId === selectedProvider ? current.model : "";
+            await loadModelOptions(selectedProvider, preferredModel, false);
+        } catch (error) {
+            logger.error(`同步${label}設定失敗: ${error.message}`);
+        }
+    };
+
+    providerSelect.onChange(() => {
+        const serviceId = providerSelect.getValue();
+        if (!serviceId) return;
+        loadModelOptions(serviceId, "", true);
+    });
+
+    modelSelect.onChange(() => {
+        const serviceId = providerSelect.getValue();
+        const modelName = modelSelect.getValue();
+        if (!serviceId || !modelName) return;
+        applySelection(serviceId, modelName);
+    });
+
     const onConfigUpdated = () => {
-        logger.debug(`收到配置更新通知，同步${label}状态...`);
         updateContent(true);
     };
-    window.addEventListener('pa-config-updated', onConfigUpdated);
+    window.addEventListener("pa-config-updated", onConfigUpdated);
+    window.addEventListener("pa-service-changed", onConfigUpdated);
 
-    // 销毁监听器的清理函数（简单处理，因为设置面板通常随页面销毁）
-    // 如果之后有更复杂的组件挂载逻辑，可以在这里返回一个清理函数给外部调用
-
-    return row;
+    updateContent();
+    return pair;
 }
 
-
 /**
- * 注册设置选项
- * 将设置选项添加到ComfyUI设置面板
+ * 註冊設定選項
+ * 將設定選項新增到ComfyUI設定面板
  */
 export async function registerSettings() {
     try {
@@ -476,117 +503,117 @@ export async function registerSettings() {
             settings: localizeSettingsPayload([
                 {
                     id: UI_LANGUAGE_SETTING_ID,
-                    name: "界面语言",
-                    category: ["✨提示词小助手", "系统", "界面语言"],
+                    name: "介面語言",
+                    category: ["✨提示詞小助手", "系統", "介面語言"],
                     type: "combo",
                     options: LANGUAGE_OPTIONS,
                     defaultValue: "zh",
-                    tooltip: "切换插件界面语言，修改后自动刷新页面生效",
+                    tooltip: "切換外掛介面語言，修改後自動重新整理頁面生效",
                     onChange: (value) => {
                         const previous = getStoredUiLanguage();
                         const normalized = persistUiLanguage(value);
                         if (normalized === previous) return;
-                        logger.log(`界面语言已切换: ${normalized}`);
+                        logger.log(`介面語言已切換: ${normalized}`);
                         setTimeout(() => window.location.reload(), 80);
                     }
                 },
-                // 总开关 - 独立控制小助手系统级功能
+                // 總開關 - 獨立控制小助手系統級功能
                 {
                     id: "PromptAssistant.Features.Enabled",
-                    name: "启用小助手",
-                    category: ["✨提示词小助手", "小助手功能开关", "总开关"],
+                    name: "啟用小助手",
+                    category: ["✨提示詞小助手", "小助手功能開關", "總開關"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "关闭后，提示词小助手所有功能将禁用",
+                    tooltip: "關閉後，提示詞小助手所有功能將停用",
                     onChange: async (value) => {
                         try {
-                            // 获取当前状态，用于判断是否是初始化
+                            // 取得目前狀態，用於判斷是否是初始化
                             const currentState = window.FEATURES.enabled;
 
-                            // 只有状态真正变化时才输出日志
+                            // 只有狀態真正變化時才輸出日誌
                             if (currentState !== value) {
-                                logger.log(`总开关状态变更 | 状态:${value ? "启用" : "禁用"}`);
+                                logger.log(`總開關狀態變更 | 狀態:${value ? "啟用" : "停用"}`);
                             } else {
-                                // 如果状态没有变化，使用调试级别日志
-                                logger.debug(`总开关状态保持不变 | 状态:${value ? "启用" : "禁用"}`);
+                                // 如果狀態沒有變化，使用除錯等級日誌
+                                logger.debug(`總開關狀態保持不變 | 狀態:${value ? "啟用" : "停用"}`);
                             }
 
-                            // 更新全局状态
+                            // 更新全域性狀態
                             window.FEATURES.enabled = value;
 
-                            // 从全局 app 对象获取 promptAssistant 实例
+                            // 從全域性 app 物件取得 promptAssistant 例項
                             const promptAssistantInstance = app.promptAssistant;
                             const imageCaptionInstance = app.imageCaption;
 
                             if (!promptAssistantInstance) {
-                                logger.error("总开关切换失败 | 错误:未找到PromptAssistant实例");
+                                logger.error("總開關切換失敗 | 錯誤:未找到PromptAssistant例項");
                                 return;
                             }
 
-                            // 根据开关状态执行相应操作
+                            // 根據開關狀態執行相應操作
                             if (value) {
-                                // 启用功能
+                                // 啟用功能
                                 await promptAssistantInstance.toggleGlobalFeature(true, currentState !== value);
                                 if (imageCaptionInstance) {
                                     await imageCaptionInstance.toggleGlobalFeature(true, currentState !== value);
                                 }
 
-                                // 只在状态真正变化且不是首次加载时记录日志和显示提示
+                                // 只在狀態真正變化且不是首次載入時記錄日誌和顯示提示
                                 if (currentState !== value) {
-                                    logger.debug("功能启用完成");
-                                    // 只在状态发生变化且不是首次加载时显示提示
+                                    logger.debug("功能啟用完成");
+                                    // 只在狀態發生變化且不是首次載入時顯示提示
                                     if (!isFirstLoad) {
                                         app.extensionManager.toast.add({
                                             severity: "info",
-                                            summary: tUI("提示词小助手已启用"),
+                                            summary: tUI("提示詞小助手已啟用"),
                                             life: 3000
                                         });
                                     }
                                 }
                             } else {
-                                // 禁用功能
+                                // 停用功能
                                 await promptAssistantInstance.toggleGlobalFeature(false, currentState !== value);
                                 if (imageCaptionInstance) {
                                     await imageCaptionInstance.toggleGlobalFeature(false, currentState !== value);
                                 }
 
-                                // 只在状态真正变化且不是首次加载时记录日志和显示提示
+                                // 只在狀態真正變化且不是首次載入時記錄日誌和顯示提示
                                 if (currentState !== value) {
-                                    logger.debug("功能禁用完成");
-                                    // 只在状态发生变化且不是首次加载时显示提示
+                                    logger.debug("功能停用完成");
+                                    // 只在狀態發生變化且不是首次載入時顯示提示
                                     if (!isFirstLoad) {
                                         app.extensionManager.toast.add({
                                             severity: "warn",
-                                            summary: tUI("提示词小助手已禁用"),
+                                            summary: tUI("提示詞小助手已停用"),
                                             life: 3000
                                         });
                                     }
                                 }
                             }
 
-                            // 设置首次加载标志为 false，表示已经完成首次加载
+                            // 設定首次載入標誌為 false，表示已經完成首次載入
                             isFirstLoad = false;
                         } catch (error) {
-                            logger.error(`总开关切换异常 | 错误:${error.message}`);
+                            logger.error(`總開關切換異常 | 錯誤:${error.message}`);
                         }
                     }
                 },
 
-                // 小助手创建方式设置
+                // 小助手建立方式設定
                 {
                     id: "PromptAssistant.Settings.CreationMode",
-                    name: "小助手创建方式（提示词）",
-                    category: ["✨提示词小助手", "系统", "提示词小助手创建方式"],
+                    name: "小助手建立方式（提示詞）",
+                    category: ["✨提示詞小助手", "系統", "提示詞小助手建立方式"],
                     type: "combo",
                     options: [
-                        { text: "自动创建", value: "auto" },
-                        { text: "选中节点时创建", value: "manual" }
+                        { text: "自動建立", value: "auto" },
+                        { text: "選取節點時建立", value: "manual" }
                     ],
                     defaultValue: "auto",
-                    tooltip: "自动创建：节点创建或加载时自动显示小助手；选中节点时创建：仅选中节点时显示",
+                    tooltip: "自動建立：節點建立或載入時自動顯示小助手；選取節點時建立：僅選取節點時顯示",
                     onChange: (value) => {
-                        logger.log(`小助手创建方式变更 | 模式:${value === 'auto' ? '自动创建' : '选中节点时创建'}`);
-                        // 如果切换到自动创建，立即尝试初始化所有节点
+                        logger.log(`小助手建立方式變更 | 模式:${value === 'auto' ? '自動建立' : '選取節點時建立'}`);
+                        // 如果切換到自動建立，立即嘗試初始化所有節點
                         if (value === 'auto' && window.FEATURES.enabled && app.graph) {
                             const nodes = app.graph._nodes || [];
                             nodes.forEach(node => {
@@ -598,21 +625,21 @@ export async function registerSettings() {
                     }
                 },
 
-                // 反推小助手创建方式设置
+                // 反推小助手建立方式設定
                 {
                     id: "PromptAssistant.Settings.ImageCaptionCreationMode",
-                    name: "小助手创建方式（图像反推）",
-                    category: ["✨提示词小助手", "系统", "图像小助手创建方式"],
+                    name: "小助手建立方式（影像反推）",
+                    category: ["✨提示詞小助手", "系統", "影像小助手建立方式"],
                     type: "combo",
                     options: [
-                        { text: "自动创建", value: "auto" },
-                        { text: "选中节点时创建", value: "manual" }
+                        { text: "自動建立", value: "auto" },
+                        { text: "選取節點時建立", value: "manual" }
                     ],
                     defaultValue: "auto",
-                    tooltip: "自动创建：节点创建或加载时自动显示反推小助手；选中节点时创建：仅选中节点时显示",
+                    tooltip: "自動建立：節點建立或載入時自動顯示反推小助手；選取節點時建立：僅選取節點時顯示",
                     onChange: (value) => {
-                        logger.log(`反推小助手创建方式变更 | 模式:${value === 'auto' ? '自动创建' : '选中节点时创建'}`);
-                        // 如果切换到自动创建，立即尝试初始化所有节点
+                        logger.log(`反推小助手建立方式變更 | 模式:${value === 'auto' ? '自動建立' : '選取節點時建立'}`);
+                        // 如果切換到自動建立，立即嘗試初始化所有節點
                         if (value === 'auto' && window.FEATURES.enabled && window.FEATURES.imageCaption && app.graph) {
                             const nodes = app.graph._nodes || [];
                             nodes.forEach(node => {
@@ -624,31 +651,31 @@ export async function registerSettings() {
                     }
                 },
 
-                // 小助手布局（提示词）
+                // 小助手佈局（提示詞）
                 {
                     id: "PromptAssistant.Location",
-                    name: "小助手布局（提示词）",
-                    category: ["✨提示词小助手", "界面", "提示词小助手布局"],
+                    name: "小助手佈局（提示詞）",
+                    category: ["✨提示詞小助手", "介面", "提示詞小助手佈局"],
                     type: "combo",
                     options: [
-                        // { text: "左上（横向）", value: "top-left-h" },
+                        // { text: "左上（橫向）", value: "top-left-h" },
                         // { text: "左上（垂直）", value: "top-left-v" },
-                        // { text: "中上（横向）", value: "top-center-h" },
+                        // { text: "中上（橫向）", value: "top-center-h" },
                         // { text: "⇗ ━", value: "top-right-h" },
                         // { text: "⇗ ┃", value: "top-right-v" },
                         { text: "右中（垂直）", value: "right-center-v" },
-                        { text: "右下（横向）", value: "bottom-right-h" },
+                        { text: "右下（橫向）", value: "bottom-right-h" },
                         { text: "右下（垂直）", value: "bottom-right-v" },
-                        { text: "下中（横向）", value: "bottom-center-h" },
-                        { text: "左下（横向）", value: "bottom-left-h" },
+                        { text: "下中（橫向）", value: "bottom-center-h" },
+                        { text: "左下（橫向）", value: "bottom-left-h" },
                         // { text: "左下（垂直）", value: "bottom-left-v" },
                         // { text: "左中（垂直）", value: "left-center-v" }
                     ],
-                    defaultValue: "bottom-right-h", // 默认右下横向
-                    tooltip: "设置提示词小助手在输入框周围的布局和展开方向",
+                    defaultValue: "bottom-right-h", // 預設右下橫向
+                    tooltip: "設定提示詞小助手在輸入框周圍的佈局和展開方向",
                     onChange: (value) => {
-                        logger.log(`提示词小助手布局变更 | 布局:${value}`);
-                        // 通知所有实例更新布局（通过 CSS 类处理）
+                        logger.log(`提示詞小助手佈局變更 | 佈局:${value}`);
+                        // 通知所有例項更新佈局（透過 CSS 類處理）
                         PromptAssistant.instances.forEach(widget => {
                             if (widget.container && widget.container.setAnchorPosition) {
                                 widget.container.setAnchorPosition(value);
@@ -656,21 +683,21 @@ export async function registerSettings() {
                         });
                     }
                 },
-                // 小助手位置设置（图像反推）
+                // 小助手位置設定（影像反推）
                 {
                     id: "ImageCaption.Location",
-                    name: "小助手布局（图像反推）",
-                    category: ["✨提示词小助手", "界面", "图像小助手布局"],
+                    name: "小助手佈局（影像反推）",
+                    category: ["✨提示詞小助手", "介面", "影像小助手佈局"],
                     type: "combo",
                     options: [
-                        { text: "横", value: "bottom-left-h" },
-                        { text: "竖", value: "bottom-left-v" }
+                        { text: "橫", value: "bottom-left-h" },
+                        { text: "豎", value: "bottom-left-v" }
                     ],
-                    defaultValue: "bottom-left-h", // 默认横向
-                    tooltip: "设置图像反推小助手的展开方向（位置固定在左下角）",
+                    defaultValue: "bottom-left-h", // 預設橫向
+                    tooltip: "設定影像反推小助手的展開方向（位置固定在左下角）",
                     onChange: (value) => {
-                        logger.log(`图像反推小助手布局变更 | 布局:${value}`);
-                        // 通知所有实例更新布局
+                        logger.log(`影像反推小助手佈局變更 | 佈局:${value}`);
+                        // 通知所有例項更新佈局
                         ImageCaption.instances.forEach(assistant => {
                             if (assistant.container && assistant.container.setAnchorPosition) {
                                 assistant.container.setAnchorPosition(value);
@@ -679,293 +706,277 @@ export async function registerSettings() {
                     },
                 },
 
-                // API 配置按钮
-                {
-                    id: "PromptAssistant.Features.APIConfig",
-                    name: "百度和大语言模型API配置",
-                    category: ["✨提示词小助手", " 配置", "API配置"],
-                    tooltip: "配置或修改API信息",
-                    type: () => {
-                        const row = document.createElement("tr");
-                        row.className = "promptwidget-settings-row";
-
-                        const labelCell = document.createElement("td");
-                        labelCell.className = "comfy-menu-label";
-                        row.appendChild(labelCell);
-
-                        const buttonCell = document.createElement("td");
-                        const button = createLoadingButton(tUI("API管理器"), async () => {
-                            showAPIConfigModal();
-                        }, false); // 设置 showSuccessToast 为 false
-
-                        buttonCell.appendChild(button);
-                        row.appendChild(buttonCell);
-                        return row;
-                    }
-                },
-
-                // ---服务类别设置---
-                // 翻译服务选择
+                // ---服務類別設定---
+                // 翻譯服務選擇
                 {
                     id: "PromptAssistant.Service.Translate",
-                    name: "选择翻译服务",
-                    category: ["✨提示词小助手", " 配置", "翻译"],
-                    tooltip: "选择一个服务商用于翻译，也可以通过右键翻译按钮来切换",
+                    name: "選擇翻譯服務",
+                    category: ["✨提示詞小助手", " 設定", "翻譯"],
+                    tooltip: "這裡選擇的是實際執行翻譯使用的 Provider 與模型",
                     type: () => {
-                        return createServiceSelector('translate', '翻译');
+                        return createServiceSelector('translate', '翻譯');
                     }
                 },
 
-                // 提示词优化服务选择
+                // 提示詞優化服務選擇
                 {
                     id: "PromptAssistant.Service.LLM",
-                    name: "选择提示词优化服务",
-                    category: ["✨提示词小助手", " 配置", "提示词优化"],
-                    tooltip: "选择一个服务商用于提示词优化，也可以通过右键提示词优化按钮来切换",
+                    name: "選擇提示詞優化服務",
+                    category: ["✨提示詞小助手", " 設定", "提示詞優化"],
+                    tooltip: "這裡選擇的是實際執行提示詞優化使用的 Provider 與模型",
                     type: () => {
-                        return createServiceSelector('llm', '提示词优化');
+                        return createServiceSelector('llm', '提示詞優化');
                     }
                 },
 
-                // 图像反推服务选择
+                // 影像反推服務選擇
                 {
                     id: "PromptAssistant.Service.VLM",
-                    name: "选择图像反推服务",
-                    category: ["✨提示词小助手", " 配置", "图像反推"],
-                    tooltip: "选择一个服务商用于图像反推，也可以通过右键反推按钮来切换",
+                    name: "選擇影像反推服務",
+                    category: ["✨提示詞小助手", " 設定", "影像反推"],
+                    tooltip: "這裡選擇的是實際執行影像反推使用的 Provider 與模型",
                     type: () => {
-                        return createServiceSelector('vlm', '图像反推');
+                        return createServiceSelector('vlm', '影像反推');
                     }
                 },
 
-                // 历史功能（包含历史、撤销、重做按钮）
+                // Provider 設定（放在 設定 最上方）
+                {
+                    id: "PromptAssistant.ProviderSetup",
+                    name: "設定 Provider",
+                    category: ["✨提示詞小助手", " 設定", "Provider 設定"],
+                    tooltip: "設定 LLM/VLM 的來源、API Key 與模型；下方可選擇各功能使用的 Provider/Model。",
+                    type: () => createProviderSettingsWidget()
+                },
+
+                // 歷史功能（包含歷史、撤銷、重做按鈕）
                 {
                     id: "PromptAssistant.Features.History",
-                    name: "启用历史功能",
-                    category: ["✨提示词小助手", "小助手功能开关", "历史功能"],
+                    name: "啟用歷史功能",
+                    category: ["✨提示詞小助手", "小助手功能開關", "歷史功能"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启或关闭历史、撤销、重做功能",
+                    tooltip: "開啟或關閉歷史、撤銷、重做功能",
                     onChange: (value) => {
                         const oldValue = FEATURES.history;
                         FEATURES.history = value;
-                        handleFeatureChange('历史功能', value, oldValue);
-                        logger.log(`历史功能 - 已${value ? "启用" : "禁用"}`);
+                        handleFeatureChange('歷史功能', value, oldValue);
+                        logger.log(`歷史功能 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 标签工具
+                // 標籤工具
                 {
                     id: "PromptAssistant.Features.Tag",
-                    name: "启用标签工具",
-                    category: ["✨提示词小助手", "小助手功能开关", "标签功能"],
+                    name: "啟用標籤工具",
+                    category: ["✨提示詞小助手", "小助手功能開關", "標籤功能"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启或关闭标签工具功能",
+                    tooltip: "開啟或關閉標籤工具功能",
                     onChange: (value) => {
                         const oldValue = FEATURES.tag;
                         FEATURES.tag = value;
-                        handleFeatureChange('标签工具', value, oldValue);
-                        logger.log(`标签工具 - 已${value ? "启用" : "禁用"}`);
+                        handleFeatureChange('標籤工具', value, oldValue);
+                        logger.log(`標籤工具 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 扩写功能
+                // 擴寫功能
                 {
                     id: "PromptAssistant.Features.Expand",
-                    name: "启用提示词优化功能",
-                    category: ["✨提示词小助手", "小助手功能开关", "提示词优化功能"],
+                    name: "啟用提示詞優化功能",
+                    category: ["✨提示詞小助手", "小助手功能開關", "提示詞優化功能"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启或关闭提示词优化功能",
+                    tooltip: "開啟或關閉提示詞優化功能",
                     onChange: (value) => {
                         const oldValue = FEATURES.expand;
                         FEATURES.expand = value;
-                        handleFeatureChange('提示词优化功能', value, oldValue);
-                        logger.log(`提示词优化功能 - 已${value ? "启用" : "禁用"}`);
+                        handleFeatureChange('提示詞優化功能', value, oldValue);
+                        logger.log(`提示詞優化功能 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 翻译功能
+                // 翻譯功能
                 {
                     id: "PromptAssistant.Features.Translate",
-                    name: "启用翻译功能",
-                    category: ["✨提示词小助手", "小助手功能开关", "翻译功能"],
+                    name: "啟用翻譯功能",
+                    category: ["✨提示詞小助手", "小助手功能開關", "翻譯功能"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启或关闭翻译功能",
+                    tooltip: "開啟或關閉翻譯功能",
                     onChange: (value) => {
                         const oldValue = FEATURES.translate;
                         FEATURES.translate = value;
-                        handleFeatureChange('翻译功能', value, oldValue);
-                        logger.log(`翻译功能 - 已${value ? "启用" : "禁用"}`);
+                        handleFeatureChange('翻譯功能', value, oldValue);
+                        logger.log(`翻譯功能 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 使用翻译缓存功能
+                // 使用翻譯快取功能
                 {
                     id: "PromptAssistant.Features.UseTranslateCache",
-                    name: "使用翻译缓存",
-                    category: ["✨提示词小助手", " 翻译功能设置", "翻译缓存"],
+                    name: "使用翻譯快取",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "翻譯快取"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启后，如果翻译内容翻译过，则使用历史翻译结果，避免相同内容重复翻译改变原意。如果需要重新翻译，请随便加一个空格即可跳过缓存。",
+                    tooltip: "開啟後，如果翻譯內容翻譯過，則使用歷史翻譯結果，避免相同內容重複翻譯改變原意。如果需要重新翻譯，請隨便加一個空格即可跳過快取。",
                     onChange: (value) => {
                         const oldValue = FEATURES.useTranslateCache;
                         FEATURES.useTranslateCache = value;
-                        logger.log(`使用翻译缓存 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`使用翻譯快取 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 混合语言缓存选项
+                // 混合語言快取選項
                 {
                     id: "PromptAssistant.Features.CacheMixedLangTranslation",
-                    name: "混合语言翻译进行缓存",
-                    category: ["✨提示词小助手", " 翻译功能设置", "混合语言缓存"],
+                    name: "混合語言翻譯進行快取",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "混合語言快取"],
                     type: "boolean",
                     defaultValue: false,
-                    tooltip: "关闭时，中英文混合内容的翻译结果不会写入缓存，避免污染缓存。开启后会正常缓存。",
+                    tooltip: "關閉時，中英文混合內容的翻譯結果不會寫入快取，避免汙染快取。開啟後會正常快取。",
                     onChange: (value) => {
                         FEATURES.cacheMixedLangTranslation = value;
-                        logger.log(`混合语言缓存 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`混合語言快取 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 混合语言翻译规则
+                // 混合語言翻譯規則
                 {
                     id: "PromptAssistant.Features.MixedLangTranslateRule",
-                    name: "混合语言翻译规则",
-                    category: ["✨提示词小助手", " 翻译功能设置", "混合语言规则"],
+                    name: "混合語言翻譯規則",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "混合語言規則"],
                     type: "combo",
                     options: [
-                        { text: "翻译成英文", value: "to_en" },
-                        { text: "翻译成中文", value: "to_zh" },
-                        { text: "自动翻译小比例语言", value: "auto_minor" },
-                        { text: "自动翻译大比例语言", value: "auto_major" }
+                        { text: "翻譯成英文", value: "to_en" },
+                        { text: "翻譯成中文", value: "to_zh" },
+                        { text: "自動翻譯小比例語言", value: "auto_minor" },
+                        { text: "自動翻譯大比例語言", value: "auto_major" }
                     ],
                     defaultValue: "to_en",
-                    tooltip: "根据个人使用偏好设置混合中英文内容的翻译规则",
+                    tooltip: "根據個人使用偏好設定混合中英文內容的翻譯規則",
                     onChange: (value) => {
                         FEATURES.mixedLangTranslateRule = value;
-                        logger.log(`混合语言翻译规则 - 已设置为:${value}`);
+                        logger.log(`混合語言翻譯規則 - 已設定為:${value}`);
                     }
                 },
 
-                // 翻译格式化选项
+                // 翻譯格式化選項
                 {
                     id: "PromptAssistant.Features.TranslateFormatPunctuation",
-                    name: "始终使用半角标点符号",
-                    category: ["✨提示词小助手", " 翻译功能设置", "标点处理"],
+                    name: "始終使用半形標點符號",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "標點處理"],
                     type: "boolean",
                     defaultValue: false,
-                    tooltip: "打开后，翻译结果会自动将中文标点符号替换成英文标点符号",
+                    tooltip: "開啟後，翻譯結果會自動將中文標點符號替換成英文標點符號",
                     onChange: (value) => {
                         FEATURES.translateFormatPunctuation = value;
-                        logger.log(`标点符号转换 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`標點符號轉換 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
                 {
                     id: "PromptAssistant.Features.TranslateFormatSpace",
-                    name: "自动移除多余空格",
-                    category: ["✨提示词小助手", " 翻译功能设置", "空格处理"],
+                    name: "自動移除多餘空格",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "空格處理"],
                     type: "boolean",
                     defaultValue: false,
-                    tooltip: "打开后，翻译结果会自动移除多余空格",
+                    tooltip: "開啟後，翻譯結果會自動移除多餘空格",
                     onChange: (value) => {
                         FEATURES.translateFormatSpace = value;
-                        logger.log(`移除多余空格 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`移除多餘空格 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
                 {
                     id: "PromptAssistant.Features.TranslateFormatDots",
-                    name: "移除多余连续点号",
-                    category: ["✨提示词小助手", " 翻译功能设置", "点号处理"],
+                    name: "移除多餘連續點號",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "點號處理"],
                     type: "boolean",
                     defaultValue: false,
-                    tooltip: "打开后，翻译结果会将多余的“......”统一为“...”",
+                    tooltip: "開啟後，翻譯結果會將多餘的“......”統一為“...”",
                     onChange: (value) => {
                         FEATURES.translateFormatDots = value;
-                        logger.log(`处理连续点号 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`處理連續點號 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
                 {
                     id: "PromptAssistant.Features.TranslateFormatNewline",
-                    name: "保留换行符",
-                    category: ["✨提示词小助手", " 翻译功能设置", "换行处理"],
+                    name: "保留換行符",
+                    category: ["✨提示詞小助手", " 翻譯功能設定", "換行處理"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "打开后，翻译结果会尽量保持原文的换行，避免翻译后丢失段落",
+                    tooltip: "開啟後，翻譯結果會盡量保持原文的換行，避免翻譯後丟失段落",
                     onChange: (value) => {
                         FEATURES.translateFormatNewline = value;
-                        logger.log(`保留换行符 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`保留換行符 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
 
 
-                // 图像反推功能
+                // 影像反推功能
                 {
                     id: "PromptAssistant.Features.ImageCaption",
-                    name: "启用图像反推功能",
-                    category: ["✨提示词小助手", "小助手功能开关", "图像反推"],
+                    name: "啟用影像反推功能",
+                    category: ["✨提示詞小助手", "小助手功能開關", "影像反推"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启或关闭图像反推提示词功能",
+                    tooltip: "開啟或關閉影像反推提示詞功能",
                     onChange: (value) => {
                         const oldValue = FEATURES.imageCaption;
                         FEATURES.imageCaption = value;
-                        handleFeatureChange('图像反推', value, oldValue);
-                        logger.log(`图像反推功能 - 已${value ? "启用" : "禁用"}`);
+                        handleFeatureChange('影像反推', value, oldValue);
+                        logger.log(`影像反推功能 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 节点帮助翻译功能
+                // 節點幫助翻譯功能
                 {
                     id: "PromptAssistant.Features.NodeHelpTranslator",
-                    name: "启用节点信息翻译",
-                    category: ["✨提示词小助手", "小助手功能开关", "节点信息翻译"],
+                    name: "啟用節點資訊翻譯",
+                    category: ["✨提示詞小助手", "小助手功能開關", "節點資訊翻譯"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启或关闭ComfyUI侧边栏节点帮助文档的翻译功能",
+                    tooltip: "開啟或關閉ComfyUI側邊欄節點說明的翻譯功能",
                     onChange: (value) => {
                         const oldValue = FEATURES.nodeHelpTranslator;
                         FEATURES.nodeHelpTranslator = value;
-                        handleFeatureChange('节点信息翻译', value, oldValue);
-                        logger.log(`节点信息翻译功能 - 已${value ? "启用" : "禁用"}`);
+                        handleFeatureChange('節點資訊翻譯', value, oldValue);
+                        logger.log(`節點資訊翻譯功能 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
-                // 系统设置
+                // 系統設定
                 {
                     id: "PromptAssistant.Settings.LogLevel",
-                    name: "日志级别",
-                    category: ["✨提示词小助手", "系统", "日志级别"],
+                    name: "日誌等級",
+                    category: ["✨提示詞小助手", "系統", "日誌等級"],
                     type: "hidden",
                     defaultValue: "0",
                     options: [
-                        { text: "错误日志", value: "0" },
-                        { text: "基础日志", value: "1" },
-                        { text: "详细日志", value: "2" }
+                        { text: "錯誤日誌", value: "0" },
+                        { text: "基礎日誌", value: "1" },
+                        { text: "詳細日誌", value: "2" }
                     ],
-                    tooltip: "设置日志输出级别：错误日志(仅错误)、基础日志(错误+基础信息)、详细日志(错误+基础信息+调试信息)",
+                    tooltip: "設定日誌輸出等級：錯誤日誌(僅錯誤)、基礎日誌(錯誤+基礎資訊)、詳細日誌(錯誤+基礎資訊+除錯資訊)",
                     onChange: (value) => {
                         const oldValue = window.FEATURES.logLevel;
                         window.FEATURES.logLevel = parseInt(value);
                         logger.setLevel(window.FEATURES.logLevel);
-                        logger.log(`日志级别已更新 | 原级别:${oldValue} | 新级别:${value}`);
+                        logger.log(`日誌等級已更新 | 原等級:${oldValue} | 新等級:${value}`);
                     }
                 },
 
-                // 显示流式输出进度
+                // 顯示流式輸出進度
                 {
                     id: "PromptAssistant.Settings.ShowStreamingProgress",
-                    name: "控制台流式输出进度日志",
-                    category: ["✨提示词小助手", "系统", "终端日志"],
+                    name: "控制檯流式輸出進度日誌",
+                    category: ["✨提示詞小助手", "系統", "終端日誌"],
                     type: "boolean",
                     defaultValue: false,
-                    tooltip: "开启后，控制台会显示流式输出过程，在某些终端可能导致刷屏；关闭后只显示静态的'生成中...'。",
+                    tooltip: "開啟後，控制檯會顯示流式輸出過程，在某些終端可能導致刷屏；關閉後只顯示靜態的'生成中...'。",
                     onChange: async (value) => {
                         FEATURES.showStreamingProgress = value;
-                        // 通知后端更新设置
+                        // 通知後端更新設定
                         try {
                             await fetch(APIService.getApiUrl('/settings/streaming_progress'), {
                                 method: 'POST',
@@ -973,55 +984,55 @@ export async function registerSettings() {
                                 body: JSON.stringify({ enabled: value })
                             });
                         } catch (error) {
-                            logger.error(`更新流式进度设置失败: ${error.message}`);
+                            logger.error(`更新流式進度設定失敗: ${error.message}`);
                         }
-                        logger.log(`流式输出进度 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`流式輸出進度 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
-                // 流式输出开关
+                // 流式輸出開關
                 {
                     id: "PromptAssistant.Settings.EnableStreaming",
-                    name: "流式输出开关",
-                    category: ["✨提示词小助手", "系统", "流式体验"],
+                    name: "流式輸出開關",
+                    category: ["✨提示詞小助手", "系統", "流式體驗"],
                     type: "boolean",
                     defaultValue: true,
-                    tooltip: "开启时，翻译、扩写、识别等功能将以逐字生成的流式效果显示；关闭时则恢复为全部生成后一次性显示的阻塞模式。",
+                    tooltip: "開啟時，翻譯、擴寫、識別等功能將以逐字生成的流式效果顯示；關閉時則恢復為全部生成後一次性顯示的阻塞模式。",
                     onChange: (value) => {
                         FEATURES.enableStreaming = value;
-                        logger.log(`流式输出开关 - 已${value ? "启用" : "禁用"}`);
+                        logger.log(`流式輸出開關 - 已${value ? "啟用" : "停用"}`);
                     }
                 },
 
                 {
                     id: "PromptAssistant.Settings.IconOpacity",
-                    name: " 小助手图标不透明度",
-                    category: ["✨提示词小助手", "界面", "小助手图标"],
+                    name: " 小助手圖示不透明度",
+                    category: ["✨提示詞小助手", "介面", "小助手圖示"],
                     type: "slider",
                     min: 0,
                     max: 100,
                     step: 1,
                     defaultValue: 20,
-                    tooltip: "设置折叠后小助手图标的不透明度",
+                    tooltip: "設定摺疊後小助手圖示的不透明度",
                     onChange: (value) => {
-                        // 将0-100的值转换为0-1的透明度
+                        // 將0-100的值轉換為0-1的透明度
                         const opacity = value * 0.01;
                         document.documentElement.style.setProperty('--assistant-icon-opacity', opacity);
-                        logger.log(`小助手图标不透明度已更新 | 值:${value}% | 透明度:${opacity}`);
+                        logger.log(`小助手圖示不透明度已更新 | 值:${value}% | 透明度:${opacity}`);
                     },
                     onLoad: (value) => {
-                        // 初始化时应用默认值
+                        // 初始化時應用預設值
                         const opacity = value * 0.01;
                         document.documentElement.style.setProperty('--assistant-icon-opacity', opacity);
-                        logger.debug(`小助手图标不透明度初始化 | 值:${value}% | 透明度:${opacity}`);
+                        logger.debug(`小助手圖示不透明度初始化 | 值:${value}% | 透明度:${opacity}`);
                     }
                 },
 
                 {
                     id: "PromptAssistant.Settings.ClearCache",
-                    name: "清理历史、标签、翻译缓存",
-                    category: ["✨提示词小助手", "系统", "清理缓存"],
-                    tooltip: "清理所有缓存，包括历史记录、标签、翻译缓存、节点文档翻译缓存",
+                    name: "清理歷史、標籤、翻譯快取",
+                    category: ["✨提示詞小助手", "系統", "清理快取"],
+                    tooltip: "清理所有快取，包括歷史記錄、標籤、翻譯快取、節點說明翻譯快取",
                     type: () => {
                         const row = document.createElement("tr");
                         row.className = "promptwidget-settings-row";
@@ -1031,35 +1042,35 @@ export async function registerSettings() {
                         row.appendChild(labelCell);
 
                         const buttonCell = document.createElement("td");
-                        const button = createLoadingButton(tUI("清理所有缓存"), async () => {
+                        const button = createLoadingButton(tUI("清理所有快取"), async () => {
                             try {
-                                // 获取清理前的缓存统计
+                                // 取得清理前的快取統計
                                 const beforeStats = {
                                     history: HistoryCacheService.getHistoryStats(),
                                     tags: 0,
                                     translate: TranslateCacheService.getTranslateCacheStats(),
-                                    nodeHelpTranslate: 0 // 节点文档翻译缓存
+                                    nodeHelpTranslate: 0 // 節點說明翻譯快取
                                 };
 
-                                // 统计所有标签数量
+                                // 統計所有標籤數量
                                 const tagCacheKeys = Object.keys(localStorage)
                                     .filter(key => key.startsWith(CACHE_CONFIG.TAG_KEY_PREFIX));
 
-                                // 计算所有缓存中的标签总数
+                                // 計算所有快取中的標籤總數
                                 tagCacheKeys.forEach(key => {
                                     try {
                                         const cacheData = JSON.parse(localStorage.getItem(key));
                                         if (cacheData && typeof cacheData === 'object') {
-                                            // 获取缓存中的标签数量
+                                            // 取得快取中的標籤數量
                                             const tagCount = Object.keys(cacheData).length;
                                             beforeStats.tags += tagCount;
                                         }
                                     } catch (e) {
-                                        // 移除错误日志，静默处理解析错误
+                                        // 移除錯誤日誌，靜默處理解析錯誤
                                     }
                                 });
 
-                                // 统计节点文档翻译缓存数量
+                                // 統計節點說明翻譯快取數量
                                 try {
                                     const nodeHelpCache = sessionStorage.getItem('pa_node_help_translations');
                                     if (nodeHelpCache) {
@@ -1067,48 +1078,46 @@ export async function registerSettings() {
                                         beforeStats.nodeHelpTranslate = Object.keys(parsed).length;
                                     }
                                 } catch (e) {
-                                    // 静默处理
+                                    // 靜默處理
                                 }
 
-                                // 执行历史记录清理操作
+                                // 執行歷史記錄清理操作
                                 HistoryCacheService.clearAllHistory();
 
-                                // 清理所有标签缓存
+                                // 清理所有標籤快取
                                 TagCacheService.clearAllTagCache();
 
-                                // 清理翻译缓存
+                                // 清理翻譯快取
                                 TranslateCacheService.clearAllTranslateCache();
 
-                                // 清理节点文档翻译缓存（sessionStorage）
+                                // 清理節點說明翻譯快取（sessionStorage）
                                 sessionStorage.removeItem('pa_node_help_translations');
 
-                                // 清理旧版本的标签缓存（以PromptAssistant_tag_cache_开头的所有记录）
+                                // 清理舊版本的標籤快取（以PromptAssistant_tag_cache_開頭的所有記錄）
                                 Object.keys(localStorage)
                                     .filter(key => key.startsWith('PromptAssistant_tag_cache_'))
                                     .forEach(key => localStorage.removeItem(key));
 
-                                // 清除1.0.3以前版本遗留的三项配置信息，避免泄露
+                                // 清除1.0.3以前版本遺留的三項設定資訊，避免洩露
                                 localStorage.removeItem("PromptAssistant_Settings_llm_api_key");
-                                localStorage.removeItem("PromptAssistant_Settings_baidu_translate_secret");
-                                localStorage.removeItem("PromptAssistant_Settings_baidu_translate_appid");
 
-                                // 获取清理后的缓存统计
+                                // 取得清理後的快取統計
                                 const afterStats = {
                                     history: HistoryCacheService.getHistoryStats(),
-                                    tags: 0, // 清理后标签数应该为0
+                                    tags: 0, // 清理後標籤數應該為0
                                     translate: TranslateCacheService.getTranslateCacheStats()
                                 };
 
-                                // 计算清理数量
+                                // 計算清理數量
                                 const clearedHistory = beforeStats.history.total - afterStats.history.total;
                                 const clearedTags = beforeStats.tags;
                                 const clearedTranslate = beforeStats.translate.total - afterStats.translate.total;
                                 const clearedNodeHelp = beforeStats.nodeHelpTranslate;
 
-                                // 只输出最终统计结果
-                                logger.log(`缓存清理完成 | 历史记录: ${clearedHistory}条 | 标签: ${clearedTags}个 | 翻译: ${clearedTranslate}条 | 节点文档: ${clearedNodeHelp}个`);
+                                // 只輸出最終統計結果
+                                logger.log(`快取清理完成 | 歷史記錄: ${clearedHistory}條 | 標籤: ${clearedTags}個 | 翻譯: ${clearedTranslate}條 | 節點說明: ${clearedNodeHelp}個`);
 
-                                // 更新所有实例的撤销/重做按钮状态
+                                // 更新所有例項的撤銷/重做按鈕狀態
                                 PromptAssistant.instances.forEach((instance) => {
                                     if (instance && instance.nodeId && instance.inputId) {
                                         UIToolkit.updateUndoRedoButtonState(instance, HistoryCacheService);
@@ -1116,8 +1125,8 @@ export async function registerSettings() {
                                 });
 
                             } catch (error) {
-                                // 简化错误日志
-                                logger.error(`缓存清理失败`);
+                                // 簡化錯誤日誌
+                                logger.error(`快取清理失敗`);
                                 throw error;
                             }
                         });
@@ -1130,11 +1139,11 @@ export async function registerSettings() {
 
 
 
-                // 关于插件信息
+                // 關於外掛資訊
                 {
                     id: "PromptAssistant.Settings.About",
-                    name: "关于",
-                    category: ["✨提示词小助手", " ✨提示词小助手"],
+                    name: "關於",
+                    category: ["✨提示詞小助手", " ✨提示詞小助手"],
                     type: () => {
                         const row = document.createElement("tr");
                         row.className = "promptwidget-settings-row";
@@ -1143,7 +1152,7 @@ export async function registerSettings() {
                         cell.style.display = "flex";
                         cell.style.alignItems = "center";
                         cell.style.gap = "12px";
-                        // 版本徽标容器（整体可点击跳转最新版本）
+                        // 版本徽標容器（整體可點選跳轉最新版本）
                         const versionLink = document.createElement("a");
                         versionLink.href = "https://github.com/yawiii/ComfyUI-Prompt-Assistant/releases/latest";
                         versionLink.target = "_blank";
@@ -1158,15 +1167,15 @@ export async function registerSettings() {
                         versionContainer.style.gap = "8px";
                         versionLink.appendChild(versionContainer);
 
-                        // 版本徽标
+                        // 版本徽標
                         const versionBadge = document.createElement("img");
                         versionBadge.alt = "Version";
                         versionBadge.style.display = "block";
                         versionBadge.style.height = "20px";
 
-                        // 从全局变量获取版本号
+                        // 從全域性變數取得版本號
                         if (!window.PromptAssistant_Version) {
-                            logger.error(tUI("未找到版本号，徽标将无法正确显示"));
+                            logger.error(tUI("未找到版本號，徽標將無法正確顯示"));
                             versionBadge.src = `https://img.shields.io/badge/%E7%89%88%E6%9C%AC-%E6%9C%AA%E7%9F%A5-red?style=flat`;
                             versionContainer.appendChild(versionBadge);
                         } else {
@@ -1174,17 +1183,17 @@ export async function registerSettings() {
                             versionBadge.src = `https://img.shields.io/badge/%E7%89%88%E6%9C%AC-${currentVersion}-green?style=flat`;
                             versionContainer.appendChild(versionBadge);
 
-                            // 使用缓存检查版本，避免重复请求
+                            // 使用快取檢查版本，避免重複請求
                             if (versionCheckCache.checked && versionCheckCache.hasUpdate) {
-                                // 已检查过且有更新，直接应用缓存的结果
+                                // 已檢查過且有更新，直接應用快取的結果
                                 const latestVersion = versionCheckCache.latestVersion;
                                 const labelEncoded = encodeURIComponent(tUI("有新版本"));
                                 const messageEncoded = encodeURIComponent(`${currentVersion}→${latestVersion}`);
                                 versionBadge.src = `https://img.shields.io/badge/${labelEncoded}-${messageEncoded}-orange?style=flat&labelColor=555555`;
                                 versionBadge.style.cursor = "pointer";
-                                versionBadge.title = `${tUI("当前版本:")} ${currentVersion}\n${tUI("最新版本:")} ${latestVersion}\n${tUI("点击前往下载")}`;
+                                versionBadge.title = `${tUI("目前版本:")} ${currentVersion}\n${tUI("最新版本:")} ${latestVersion}\n${tUI("點選前往下載")}`;
                             } else if (!versionCheckCache.checked) {
-                                // 首次检查，发起异步请求
+                                // 首次檢查，發起非同步請求
                                 fetchLatestVersion().then(latestVersion => {
                                     if (latestVersion && compareVersion(latestVersion, currentVersion) > 0) {
                                         versionCheckCache.hasUpdate = true;
@@ -1192,24 +1201,24 @@ export async function registerSettings() {
                                         const messageEncoded = encodeURIComponent(`${currentVersion}→${latestVersion}`);
                                         versionBadge.src = `https://img.shields.io/badge/${labelEncoded}-${messageEncoded}-orange?style=flat&labelColor=555555`;
                                         versionBadge.style.cursor = "pointer";
-                                        versionBadge.title = `${tUI("当前版本:")} ${currentVersion}\n${tUI("最新版本:")} ${latestVersion}\n${tUI("点击前往下载")}`;
-                                        logger.log(`[版本检查] 发现新版本: ${currentVersion} → ${latestVersion}`);
+                                        versionBadge.title = `${tUI("目前版本:")} ${currentVersion}\n${tUI("最新版本:")} ${latestVersion}\n${tUI("點選前往下載")}`;
+                                        logger.log(`[版本檢查] 發現新版本: ${currentVersion} → ${latestVersion}`);
                                     } else if (latestVersion) {
-                                        versionBadge.title = `${tUI("当前已是最新版本:")} ${currentVersion}`;
-                                        logger.debug(`[版本检查] 当前版本: ${currentVersion}`);
+                                        versionBadge.title = `${tUI("目前已是最新版本:")} ${currentVersion}`;
+                                        logger.debug(`[版本檢查] 目前版本: ${currentVersion}`);
                                     }
                                 }).catch(error => {
-                                    logger.warn(`[版本检查] 出错: ${error.message}`);
+                                    logger.warn(`[版本檢查] 出錯: ${error.message}`);
                                 });
                             } else {
-                                // 已检查过但没有更新
-                                versionBadge.title = `${tUI("当前已是最新版本:")} ${currentVersion}`;
+                                // 已檢查過但沒有更新
+                                versionBadge.title = `${tUI("目前已是最新版本:")} ${currentVersion}`;
                             }
                         }
 
                         cell.appendChild(versionLink);
 
-                        // GitHub 徽标
+                        // GitHub 徽標
                         const authorTag = document.createElement("a");
                         authorTag.href = "https://github.com/yawiii/ComfyUI-Prompt-Assistant";
                         authorTag.target = "_blank";
@@ -1224,7 +1233,7 @@ export async function registerSettings() {
                         authorTag.appendChild(authorBadge);
                         cell.appendChild(authorTag);
 
-                        // B站徽标
+                        // B站徽標
                         const biliTag = document.createElement("a");
                         biliTag.href = "https://space.bilibili.com/520680644";
                         biliTag.target = "_blank";
@@ -1238,9 +1247,9 @@ export async function registerSettings() {
                         biliBadge.style.height = "20px";
                         biliTag.appendChild(biliBadge);
                         cell.appendChild(biliTag);
-                        // 交流群徽标
+                        // 交流群徽標
                         const wechatTag = document.createElement("a");
-                        // 取消跳转；点击不再打开链接，避免本地缓存链接
+                        // 取消跳轉；點選不再開啟連結，避免本地快取連結
                         wechatTag.href = 'javascript:void(0)';
                         wechatTag.addEventListener('click', (e) => { e.preventDefault(); toggleWechatQr(); });
                         wechatTag.style.textDecoration = "none";
@@ -1248,53 +1257,53 @@ export async function registerSettings() {
                         wechatTag.style.alignItems = "center";
                         wechatTag.classList.add("has-tooltip", "pa-wechat-badge");
                         const wechatBadge = document.createElement("img");
-                        wechatBadge.alt = tUI("交流反馈群");
+                        wechatBadge.alt = tUI("交流反饋群");
                         wechatBadge.src = "https://img.shields.io/badge/%E4%BA%A4%E6%B5%81%E5%8F%8D%E9%A6%88-blue?logo=wechat&logoColor=green&labelColor=%23FFFFFF&color=%2307A3D7";
                         wechatBadge.style.display = "block";
                         wechatBadge.style.height = "20px";
                         wechatTag.appendChild(wechatBadge);
 
-                        // 悬浮显示二维码
+                        // 懸浮顯示QR Code
                         const wechatQr = document.createElement("div");
                         wechatQr.className = "pa-wechat-qr";
                         const wechatQrImg = document.createElement("img");
-                        // 优先加载远程二维码，失败则回退到本地备用图
+                        // 優先載入遠端QR Code，失敗則退回到本地備用圖
                         const remoteQrUrl = 'http://data.xflow.cc/wechat.png';
                         let qrFallbackTimer = null;
                         const localQrUrl = ResourceManager.getAssetUrl('wechat.png');
 
-                        // 每次显示时强制重新加载远程二维码（带时间戳），避免缓存
+                        // 每次顯示時強制重新載入遠端QR Code（帶時間戳），避免快取
                         const loadWechatQr = () => {
                             if (qrFallbackTimer) { clearTimeout(qrFallbackTimer); qrFallbackTimer = null; }
                             wechatQrImg.dataset.fallbackApplied = '';
                             wechatQrImg.dataset.source = 'remote';
                             wechatQrImg.src = `${remoteQrUrl}?t=${Date.now()}`;
-                            // 超时回退到本地，但需要判断图片是否已开始加载
+                            // 超時退回到本地，但需要判斷圖片是否已開始載入
                             qrFallbackTimer = setTimeout(() => {
-                                // 检查是否已标记为已回退
+                                // 檢查是否已標記為已退回
                                 if (wechatQrImg.dataset.fallbackApplied === '1') return;
 
-                                // 检查图片是否已开始加载（naturalHeight > 0 说明图片正在加载）
+                                // 檢查圖片是否已開始載入（naturalHeight > 0 說明圖片正在載入）
                                 if (wechatQrImg.naturalHeight > 0) {
-                                    Logger.log(2, '远程二维码加载中，延长等待时间');
-                                    // 图片已开始加载，继续等待 onload，取消超时回退
+                                    Logger.log(2, '遠端QR Code載入中，延長等待時間');
+                                    // 圖片已開始載入，繼續等待 onload，取消超時退回
                                     if (qrFallbackTimer) { clearTimeout(qrFallbackTimer); qrFallbackTimer = null; }
                                 } else {
-                                    // 图片未开始加载，可能是网络问题，回退到本地
-                                    Logger.log(1, '远程二维码加载超时，切换到本地备用图');
+                                    // 圖片未開始載入，可能是網路問題，退回到本地
+                                    Logger.log(1, '遠端QR Code載入超時，切換到本地備用圖');
                                     loadLocalQr();
                                 }
-                            }, 3000); // 延长到 3 秒，给远程图片更多加载时间
+                            }, 3000); // 延長到 3 秒，給遠端圖片更多載入時間
                         };
-                        // 手动切换到本地二维码（带时间戳），清理超时
+                        // 手動切換到本地QR Code（帶時間戳），清理超時
                         const loadLocalQr = () => {
                             if (qrFallbackTimer) { clearTimeout(qrFallbackTimer); qrFallbackTimer = null; }
                             wechatQrImg.dataset.fallbackApplied = '1';
                             wechatQrImg.dataset.source = 'local';
-                            wechatQrImg.src = localQrUrl; // 本地图片固定，不加时间戳
+                            wechatQrImg.src = localQrUrl; // 本地圖片固定，不加時間戳
                         };
 
-                        // 点击徽标时在远程/本地之间来回切换
+                        // 點選徽標時在遠端/本地之間來回切換
                         const toggleWechatQr = () => {
                             if (wechatQrImg.dataset.source === 'local') {
                                 loadWechatQr();
@@ -1304,13 +1313,13 @@ export async function registerSettings() {
                         };
 
 
-                        wechatQrImg.alt = tUI("微信交流群二维码");
+                        wechatQrImg.alt = tUI("微信交流群QR Code");
                         wechatQrImg.className = "pa-wechat-qr-img";
 
-                        // 加载成功清理超时定时器
+                        // 載入成功清理超時定時器
                         wechatQrImg.onload = () => { if (qrFallbackTimer) { clearTimeout(qrFallbackTimer); qrFallbackTimer = null; } };
 
-                        // 远程加载失败时回退到本地备用图（也带时间戳避免缓存）
+                        // 遠端載入失敗時退回到本地備用圖（也帶時間戳避免快取）
                         wechatQrImg.onerror = () => {
                             if (qrFallbackTimer) { clearTimeout(qrFallbackTimer); qrFallbackTimer = null; }
                             if (wechatQrImg.dataset.fallbackApplied !== '1') {
@@ -1318,7 +1327,7 @@ export async function registerSettings() {
                             }
                         };
 
-                        // 初次渲染和每次鼠标进入都触发重新加载
+                        // 初次渲染和每次滑鼠進入都觸發重新載入
                         loadWechatQr();
                         wechatTag.addEventListener('mouseenter', loadWechatQr);
 
@@ -1332,12 +1341,12 @@ export async function registerSettings() {
                     }
                 },
 
-                // 规则配置按钮
+                // 規則設定按鈕
                 {
                     id: "PromptAssistant.Features.RulesConfig",
-                    name: "提示词优化和反推规则修改",
-                    category: ["✨提示词小助手", " 配置", "规则"],
-                    tooltip: "可以自定义提示词优化规则，和反推提示词规则，使得提示词生成更加符合你的需求",
+                    name: "提示詞優化和反推規則修改",
+                    category: ["✨提示詞小助手", " 設定", "規則"],
+                    tooltip: "可以自訂提示詞優化規則，和反推提示詞規則，使得提示詞生成更加符合你的需求",
                     type: () => {
                         const row = document.createElement("tr");
                         row.className = "promptwidget-settings-row";
@@ -1347,7 +1356,7 @@ export async function registerSettings() {
                         row.appendChild(labelCell);
 
                         const buttonCell = document.createElement("td");
-                        const button = createLoadingButton(tUI("规则管理器"), async () => {
+                        const button = createLoadingButton(tUI("規則管理器"), async () => {
                             showRulesConfigModal();
                         }, false);
 
@@ -1360,10 +1369,10 @@ export async function registerSettings() {
             ])
         });
 
-        logger.log("小助手设置注册成功");
+        logger.log("小助手設定註冊成功");
         return true;
     } catch (error) {
-        logger.error(`小助手设置注册失败: ${error.message}`);
+        logger.error(`小助手設定註冊失敗: ${error.message}`);
         return false;
     }
 }

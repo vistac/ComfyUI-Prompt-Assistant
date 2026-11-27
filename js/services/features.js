@@ -1,27 +1,27 @@
 /**
- * 小助手功能特性管理模块
- * 负责管理所有功能开关、按钮可见性、功能状态变更等
+ * 小助手功能特性管理模組
+ * 負責管理所有功能開關、按鈕可見性、功能狀態變更等
  */
 
 import { logger } from '../utils/logger.js';
 
-// 外部注入的 promptAssistant 实例
+// 外部注入的 promptAssistant 例項
 let promptAssistant = null;
-// 外部注入的 PromptAssistant 类
+// 外部注入的 PromptAssistant 類
 let PromptAssistant = null;
 // 外部注入的 UIToolkit
 let UIToolkit = null;
 // 外部注入的 HistoryCacheService
 let HistoryCacheService = null;
-// 外部注入的 imageCaption 实例
+// 外部注入的 imageCaption 例項
 let imageCaption = null;
-// 外部注入的 ImageCaption 类
+// 外部注入的 ImageCaption 類
 let ImageCaption = null;
-// 外部注入的 nodeHelpTranslator 实例
+// 外部注入的 nodeHelpTranslator 例項
 let nodeHelpTranslator = null;
 
 /**
- * 注入依赖实例（由主入口调用）
+ * 注入依賴例項（由主入口呼叫）
  */
 export function setFeatureModuleDeps({ promptAssistant: pa, PromptAssistant: PAC, UIToolkit: ui, HistoryCacheService: hc, imageCaption: ic, ImageCaption: ICC, nodeHelpTranslator: nht }) {
     promptAssistant = pa;
@@ -31,7 +31,7 @@ export function setFeatureModuleDeps({ promptAssistant: pa, PromptAssistant: PAC
     imageCaption = ic;
     ImageCaption = ICC;
     nodeHelpTranslator = nht;
-    // 初始化时同步日志级别
+    // 初始化時同步日誌等級
     try {
         if (typeof window !== 'undefined' && window.FEATURES) {
             if (typeof window.FEATURES.logLevel === 'undefined') {
@@ -45,46 +45,46 @@ export function setFeatureModuleDeps({ promptAssistant: pa, PromptAssistant: PAC
 }
 
 /**
- * 功能特性配置对象
- * 控制各个功能的启用状态
+ * 功能特性設定物件
+ * 控制各個功能的啟用狀態
  */
 export const FEATURES = {
-    // 基础功能开关
+    // 基礎功能開關
     enabled: true,
 
-    // 具体功能开关
-    history: true, // 历史功能（包含历史、撤销、重做）
+    // 具體功能開關
+    history: true, // 歷史功能（包含歷史、撤銷、重做）
     tag: true,
     expand: true,
     translate: true,
-    autoTranslate: false, // 自动翻译功能
-    imageCaption: true, // 图像反推提示词功能
-    nodeHelpTranslator: true, // 节点帮助文档翻译功能
+    autoTranslate: false, // 自動翻譯功能
+    imageCaption: true, // 影像反推提示詞功能
+    nodeHelpTranslator: true, // 節點說明文件翻譯功能
 
-    // 翻译格式化选项
-    translateFormatPunctuation: true, // 标点符号自动转成半角
-    translateFormatSpace: true, // 移除多余空格
-    translateFormatDots: false, // 处理连续点号
-    translateFormatNewline: false, // 保留换行符
+    // 翻譯格式化選項
+    translateFormatPunctuation: true, // 標點符號自動轉成半形
+    translateFormatSpace: true, // 移除多餘空格
+    translateFormatDots: false, // 處理連續點號
+    translateFormatNewline: false, // 保留換行符
 
-    // 混合语言翻译缓存
-    cacheMixedLangTranslation: false, // 是否缓存混合语言翻译结果
+    // 混合語言翻譯快取
+    cacheMixedLangTranslation: false, // 是否快取混合語言翻譯結果
 
-    // 混合语言翻译规则
-    mixedLangTranslateRule: 'auto_minor', // 自动翻译小比例语言
+    // 混合語言翻譯規則
+    mixedLangTranslateRule: 'auto_minor', // 自動翻譯小比例語言
 
-    // 系统设置
-    showStreamingProgress: true, // 显示流式输出进度（终端日志）
-    enableStreaming: true, // 启用前端流式输出效果
+    // 系統設定
+    showStreamingProgress: true, // 顯示流式輸出進度（終端日誌）
+    enableStreaming: true, // 啟用前端流式輸出效果
 
     /**
-     * 从配置加载功能开关状态
-     * 必须在 app.ui.settings 加载完成后调用
+     * 從設定載入功能開關狀態
+     * 必須在 app.ui.settings 載入完成後呼叫
      */
     loadSettings() {
         if (typeof app === 'undefined' || !app.ui || !app.ui.settings) return;
 
-        // 辅助函数：加载布尔值设置，如果未设置则保持默认值
+        // 輔助函式：載入布林值設定，如果未設定則保持預設值
         const loadBool = (key, settingId) => {
             const val = app.ui.settings.getSettingValue(settingId);
             if (typeof val === 'boolean') {
@@ -92,7 +92,7 @@ export const FEATURES = {
             }
         };
 
-        // 加载基础功能开关
+        // 載入基礎功能開關
         loadBool('enabled', "PromptAssistant.Features.Enabled");
         loadBool('history', "PromptAssistant.Features.History");
         loadBool('tag', "PromptAssistant.Features.Tag");
@@ -102,29 +102,29 @@ export const FEATURES = {
         loadBool('nodeHelpTranslator', "PromptAssistant.Features.NodeHelpTranslator");
         loadBool('useTranslateCache', "PromptAssistant.Features.UseTranslateCache");
 
-        // 加载翻译格式化选项
+        // 載入翻譯格式化選項
         loadBool('translateFormatPunctuation', "PromptAssistant.Features.TranslateFormatPunctuation");
         loadBool('translateFormatSpace', "PromptAssistant.Features.TranslateFormatSpace");
         loadBool('translateFormatDots', "PromptAssistant.Features.TranslateFormatDots");
 
-        // 加载混合语言缓存选项
+        // 載入混合語言快取選項
         loadBool('cacheMixedLangTranslation', "PromptAssistant.Features.CacheMixedLangTranslation");
         loadBool('translateFormatNewline', "PromptAssistant.Features.TranslateFormatNewline");
 
-        // 加载混合语言翻译规则
+        // 載入混合語言翻譯規則
         const mixedLangRule = app.ui.settings.getSettingValue("PromptAssistant.Features.MixedLangTranslateRule");
         if (mixedLangRule) {
             this.mixedLangTranslateRule = mixedLangRule;
         }
 
-        // 加载系统设置
+        // 載入系統設定
         loadBool('showStreamingProgress', "PromptAssistant.Settings.ShowStreamingProgress");
         loadBool('enableStreaming', "PromptAssistant.Settings.EnableStreaming");
 
-        // 加载日志级别
+        // 載入日誌等級
         const logLevel = app.ui.settings.getSettingValue("PromptAssistant.Settings.LogLevel");
         if (logLevel !== undefined) {
-            // 确保是数字
+            // 確保是數字
             const level = parseInt(logLevel);
             if (!isNaN(level)) {
                 if (typeof window !== 'undefined') {
@@ -137,15 +137,15 @@ export const FEATURES = {
     },
 
     /**
-     * 更新所有实例的按钮显示状态
-     * 根据功能开关状态控制UI元素的显示和隐藏
+     * 更新所有例項的按鈕顯示狀態
+     * 根據功能開關狀態控制UI元素的顯示和隱藏
      */
     updateButtonsVisibility() {
         if (!PromptAssistant) return;
-        // 遍历所有助手实例
+        // 遍歷所有助手例項
         PromptAssistant.instances.forEach((instance) => {
             if (instance.buttons) {
-                // 历史相关按钮 - 由单一的history开关控制
+                // 歷史相關按鈕 - 由單一的history開關控制
                 if (instance.buttons['history']) {
                     instance.buttons['history'].style.display = this.history ? 'block' : 'none';
                 }
@@ -156,7 +156,7 @@ export const FEATURES = {
                     instance.buttons['redo'].style.display = this.history ? 'block' : 'none';
                 }
 
-                // 分隔线1 - 在历史功能之后
+                // 分隔線1 - 在歷史功能之後
                 if (instance.buttons['divider1']) {
                     const hasHistoryFeature = this.history;
                     const hasOtherFeatures = this.tag || this.expand || this.translate;
@@ -164,7 +164,7 @@ export const FEATURES = {
                     instance.buttons['divider1'].style.display = showDivider1 ? 'block' : 'none';
                 }
 
-                // 其他功能按钮
+                // 其他功能按鈕
                 if (instance.buttons['tag']) {
                     instance.buttons['tag'].style.display = this.tag ? 'block' : 'none';
                 }
@@ -175,16 +175,16 @@ export const FEATURES = {
                     instance.buttons['translate'].style.display = this.translate ? 'block' : 'none';
                 }
 
-                // 记录日志 (太频繁，已移除)
-                // logger.debug(`按钮更新 | 节点ID: ${instance.nodeId}`);
+                // 記錄日誌 (太頻繁，已移除)
+                // logger.debug(`按鈕更新 | 節點ID: ${instance.nodeId}`);
             }
         });
 
-        // 处理图像小助手的按钮显示
+        // 處理影像小助手的按鈕顯示
         if (ImageCaption) {
             ImageCaption.instances.forEach((assistant) => {
                 if (assistant.buttons) {
-                    // 图像反推按钮
+                    // 影像反推按鈕
                     if (assistant.buttons['caption_zh']) {
                         assistant.buttons['caption_zh'].style.display = this.imageCaption ? 'block' : 'none';
                     }
@@ -192,12 +192,12 @@ export const FEATURES = {
                         assistant.buttons['caption_en'].style.display = this.imageCaption ? 'block' : 'none';
                     }
 
-                    // 如果图像反推功能被禁用，隐藏整个小助手
+                    // 如果影像反推功能被停用，隱藏整個小助手
                     if (assistant.element) {
                         if (!this.imageCaption) {
                             assistant.element.style.display = 'none';
                         } else {
-                            // 始终显示图像小助手
+                            // 始終顯示影像小助手
                             assistant.element.style.display = 'flex';
                         }
                     }
@@ -208,39 +208,39 @@ export const FEATURES = {
 };
 
 /**
- * 处理功能开关状态变化
+ * 處理功能開關狀態變化
  */
 export function handleFeatureChange(featureName, value, oldValue) {
     if (!PromptAssistant || !promptAssistant) return;
-    // 无论总开关状态如何，功能开关始终独立工作
-    // 如果是从禁用变为启用，需要重新创建按钮
+    // 無論總開關狀態如何，功能開關始終獨立工作
+    // 如果是從停用變為啟用，需要重新建立按鈕
     if (value && !oldValue) {
-        // 只有当小助手系统已初始化时才重建按钮
+        // 只有當小助手系統已初始化時才重建按鈕
         if (PromptAssistant.instances.size > 0) {
-            // 重新创建所有实例的按钮
+            // 重新建立所有例項的按鈕
             PromptAssistant.instances.forEach((instance) => {
                 if (instance.element && instance.innerContent) {
-                    // 清空现有按钮容器
+                    // 清空現有按鈕容器
                     instance.innerContent.innerHTML = '';
                     instance.buttons = {};
-                    // 重新创建所有按钮
+                    // 重新建立所有按鈕
                     promptAssistant.addFunctionButtons(instance);
                 }
             });
-            logger.debug(`功能重建 | 结果:完成 | 功能: ${featureName}`);
+            logger.debug(`功能重建 | 結果:完成 | 功能: ${featureName}`);
 
-            // 重新计算并更新所有实例的宽度
+            // 重新計算並更新所有例項的寬度
             promptAssistant.updateAllInstancesWidth();
             if (imageCaption && imageCaption.updateAllInstancesWidth) {
                 imageCaption.updateAllInstancesWidth();
             }
         }
 
-        // 如果是图像反推功能被启用
-        if (featureName === '图像反推' && imageCaption) {
-            // 启用图像小助手功能
+        // 如果是影像反推功能被啟用
+        if (featureName === '影像反推' && imageCaption) {
+            // 啟用影像小助手功能
             if (imageCaption.initialized) {
-                // 重置节点初始化标记
+                // 重置節點初始化標記
                 if (app.canvas && app.canvas.graph) {
                     const nodes = app.canvas.graph._nodes || [];
                     nodes.forEach(node => {
@@ -250,14 +250,14 @@ export function handleFeatureChange(featureName, value, oldValue) {
                     });
                 }
 
-                // 如果有当前选中的节点，立即处理
+                // 如果有目前選取的節點，立即處理
                 if (app.canvas && app.canvas.selected_nodes && Object.keys(app.canvas.selected_nodes).length > 0) {
                     app.canvas._imageCaptionSelectionHandler(app.canvas.selected_nodes);
                 }
             } else {
-                // 如果图像小助手尚未初始化，则初始化它
+                // 如果影像小助手尚未初始化，則初始化它
                 imageCaption.initialize().then(() => {
-                    // 初始化完成后处理当前选中的节点
+                    // 初始化完成後處理目前選取的節點
                     if (app.canvas && app.canvas.selected_nodes && Object.keys(app.canvas.selected_nodes).length > 0) {
                         app.canvas._imageCaptionSelectionHandler(app.canvas.selected_nodes);
                     }
@@ -265,28 +265,28 @@ export function handleFeatureChange(featureName, value, oldValue) {
             }
         }
 
-        // 如果是节点帮助翻译功能被启用
-        if (featureName === '节点帮助翻译' && nodeHelpTranslator) {
-            // 启用节点帮助翻译功能
+        // 如果是節點說明翻譯功能被啟用
+        if (featureName === '節點說明翻譯' && nodeHelpTranslator) {
+            // 啟用節點說明翻譯功能
             nodeHelpTranslator.initialize();
         }
     } else {
-        // 否则只更新显示状态
+        // 否則只更新顯示狀態
         FEATURES.updateButtonsVisibility();
 
-        // 如果是图像反推功能被禁用
-        if (featureName === '图像反推' && !value && imageCaption) {
-            // 清理所有图像小助手实例
+        // 如果是影像反推功能被停用
+        if (featureName === '影像反推' && !value && imageCaption) {
+            // 清理所有影像小助手例項
             imageCaption.cleanup();
         }
 
-        // 如果是节点帮助翻译功能被禁用
-        if (featureName === '节点帮助翻译' && !value && nodeHelpTranslator) {
-            // 清理节点帮助翻译功能
+        // 如果是節點說明翻譯功能被停用
+        if (featureName === '節點說明翻譯' && !value && nodeHelpTranslator) {
+            // 清理節點說明翻譯功能
             nodeHelpTranslator.cleanup();
         }
 
-        // 功能开关变化时，更新所有实例的宽度
+        // 功能開關變化時，更新所有例項的寬度
         if (PromptAssistant.instances.size > 0 || (ImageCaption && ImageCaption.instances.size > 0)) {
             promptAssistant.updateAllInstancesWidth();
             if (imageCaption && imageCaption.updateAllInstancesWidth) {

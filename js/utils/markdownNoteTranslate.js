@@ -1,20 +1,20 @@
 /**
- * Markdown Note 翻译辅助工具（零依赖）
- * - HTML -> 占位 -> 翻译回填 -> HTML
- * - 保护代码块/内联代码与链接/图片的 URL 属性，只翻译可见文本与可选的 img.alt
+ * Markdown Note 翻譯輔助工具（零依賴）
+ * - HTML -> 佔位 -> 翻譯回填 -> HTML
+ * - 保護程式碼塊/內聯程式碼與連結/圖片的 URL 屬性，只翻譯可見文字與可選的 img.alt
  */
 
-// ---配置项---
+// ---設定項---
 const DEFAULT_OPTIONS = {
-  translateImageAlt: true, // 是否翻译 <img alt>
-  keepSurroundingPunctuation: false // 是否保持两端标点不翻译
+  translateImageAlt: true, // 是否翻譯 <img alt>
+  keepSurroundingPunctuation: false // 是否保持兩端標點不翻譯
 };
 
-// 占位符生成
+// 佔位符生成
 const PH_PREFIX = "⟪T";
 const PH_SUFFIX = "⟫";
 
-// 判断是否在 code 上下文中
+// 判斷是否在 code 上下文中
 function isInCodeContext(node) {
   while (node) {
     if (node.nodeType === Node.ELEMENT_NODE) {
@@ -26,14 +26,14 @@ function isInCodeContext(node) {
   return false;
 }
 
-// 判断属性是否为 URL/不翻译属性
+// 判斷屬性是否為 URL/不翻譯屬性
 function isNonTranslatableAttr(name) {
   if (!name) return true;
   const n = name.toLowerCase();
   return n === 'href' || n === 'src' || n.startsWith('data-') || n === 'title';
 }
 
-// 拆分前后空白与标点
+// 拆分前後空白與標點
 function splitLeadingTrailing(text, keepPunct) {
   if (!text) return { lead: '', core: '', trail: '' };
   let leadWS = text.match(/^\s+/)?.[0] || '';
@@ -55,7 +55,7 @@ function splitLeadingTrailing(text, keepPunct) {
   return { lead: leadWS, core, trail: trailWS };
 }
 
-// 遍历文本节点并占位
+// 遍歷文字節點並佔位
 function protectAndExtract(html, options = {}) {
   const opts = { ...DEFAULT_OPTIONS, ...options };
   const parser = new DOMParser();
@@ -69,11 +69,11 @@ function protectAndExtract(html, options = {}) {
   const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!node || !node.nodeValue) return NodeFilter.FILTER_REJECT;
-      // 跳过纯空白
+      // 跳過純空白
       if (!node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-      // 代码上下文跳过
+      // 程式碼上下文跳過
       if (isInCodeContext(node)) return NodeFilter.FILTER_REJECT;
-      // 属性文本不在 TreeWalker 中出现，这里只过滤可见文本节点
+      // 屬性文字不在 TreeWalker 中出現，這裡只過濾可見文字節點
       return NodeFilter.FILTER_ACCEPT;
     }
   });
@@ -82,19 +82,19 @@ function protectAndExtract(html, options = {}) {
 
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    // 如果在链接或图片等标签内，仅翻译可见文本
+    // 如果在連結或圖片等標籤內，僅翻譯可見文字
     const parentEl = node.parentElement;
     if (parentEl) {
       const tag = parentEl.tagName?.toLowerCase();
       if (tag === 'a') {
-        // 仅翻译节点文本，属性跳过
+        // 僅翻譯節點文字，屬性跳過
       } else if (tag === 'img') {
-        // 文本节点一般不出现在 <img> 下，这里忽略
+        // 文字節點一般不出現在 <img> 下，這裡忽略
       }
     }
 
     const { lead, core, trail } = splitLeadingTrailing(node.nodeValue, opts.keepSurroundingPunctuation);
-    if (!core) continue; // 全是空白或标点且设置保持
+    if (!core) continue; // 全是空白或標點且設定保持
 
     const ph = `${PH_PREFIX}${index}${PH_SUFFIX}`;
     texts.push(core);
@@ -103,12 +103,12 @@ function protectAndExtract(html, options = {}) {
     index++;
   }
 
-  // 将文本节点替换为 占位结构：lead + PH + trail
+  // 將文字節點替換為 佔位結構：lead + PH + trail
   for (const rec of nodeRecords) {
     rec.node.nodeValue = `${rec.lead}${rec.ph}${rec.trail}`;
   }
 
-  // 可选：处理 <img alt>
+  // 可選：處理 <img alt>
   const imgList = Array.from(body.querySelectorAll('img[alt]'));
   const imgAltRecords = [];
   if (opts.translateImageAlt && imgList.length) {
@@ -130,7 +130,7 @@ function protectAndExtract(html, options = {}) {
     rec.el.setAttribute('alt', `${rec.lead}${rec.ph}${rec.trail}`);
   }
 
-  // 返回占位后的 HTML 与文本数组
+  // 返回佔位後的 HTML 與文字陣列
   return {
     placeholderHTML: body.innerHTML,
     texts,
@@ -138,13 +138,13 @@ function protectAndExtract(html, options = {}) {
   };
 }
 
-// 回填翻译
+// 回填翻譯
 function restoreWithTranslations(placeholderHTML, placeholders, translations) {
   let html = placeholderHTML;
   for (let i = 0; i < placeholders.length; i++) {
     const ph = placeholders[i];
     const tr = translations[i] ?? '';
-    // 只替换一次以保持顺序
+    // 只替換一次以保持順序
     html = html.replace(ph, tr);
   }
   return html;

@@ -1,6 +1,6 @@
 """
-工具函数模块
-整合错误处理、图像处理、常量定义等通用工具
+工具函式模組
+整合錯誤處理、影像處理、常量定義等通用工具
 """
 
 import json
@@ -17,25 +17,25 @@ import time
 import random
 import threading
 
-# 修复 Windows 终端编码问题
-# 解决 GBK 编码导致的 emoji 和特殊字符输出错误
+# 修復 Windows 終端編碼問題
+# 解決 GBK 編碼導致的 emoji 和特殊字元輸出錯誤
 if sys.platform == 'win32' and sys.stdout.encoding != 'utf-8':
     try:
         sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
         sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
     except Exception:
-        pass  # 静默失败，保持原有编码
+        pass  # 靜默失敗，保持原有編碼
 
 
-# ==================== 统一显示宽度计算 ====================
+# ==================== 統一顯示寬度計算 ====================
 
 def get_display_width(text: str) -> int:
     """
-    计算字符串在终端中的显示宽度（中文及部分 emoji 占2格，ASCII 占1格）
+    計算字串在終端中的顯示寬度（中文及部分 emoji 佔2格，ASCII 佔1格）
     """
     width = 0
     for char in text:
-        # 常见的中文字符编码范围
+        # 常見的中文字元編碼範圍
         if ord(char) > 0x7F:
             width += 2
         else:
@@ -43,8 +43,8 @@ def get_display_width(text: str) -> int:
     return width
 
 
-# ==================== 统一日志前缀常量 ====================
-# 所有模块从此处导入，确保日志格式一致
+# ==================== 統一日誌字首常量 ====================
+# 所有模組從此處匯入，確保日誌格式一致
 
 PREFIX = "✨"
 ERROR_PREFIX = "✨-❌"
@@ -53,19 +53,19 @@ REQUEST_PREFIX = "✨"
 WARN_PREFIX = "✨-⚠️"
 
 
-# ==================== 任务类型常量 ====================
-TASK_TRANSLATE = "翻译"
-TASK_EXPAND = "提示词优化"
-TASK_IMAGE_CAPTION = "图像反推"
-TASK_VIDEO_CAPTION = "视频反推"
+# ==================== 任務型別常量 ====================
+TASK_TRANSLATE = "翻譯"
+TASK_EXPAND = "提示詞優化"
+TASK_IMAGE_CAPTION = "影像反推"
+TASK_VIDEO_CAPTION = "影片反推"
 
 
-# ==================== 请求来源常量 ====================
-SOURCE_NODE = "节点-"
+# ==================== 請求來源常量 ====================
+SOURCE_NODE = "節點-"
 SOURCE_FRONTEND = "前端-"
 
 
-# ==================== 统一日志消息函数 ====================
+# ==================== 統一日誌訊息函式 ====================
 
 def log_prepare(
     task_type: str,
@@ -77,28 +77,28 @@ def log_prepare(
     extra: dict = None
 ) -> None:
     """
-    输出统一格式的准备日志（换行输出）
-    
-    格式: ✨ 🟡 {来源}{任务}准备 | 服务:{service} | 模型:{model} | 规则:{rule} | ID:{id}
+    輸出統一格式的準備日誌（換行輸出）
+
+    格式: ✨ 🟡 {來源}{任務}準備 | 服務:{service} | 模型:{model} | 規則:{rule} | ID:{id}
     """
-    # 强制回到行首并清除当前行，确保不与之前的 progress 冲突
+    # 強制回到行首並清除目前行，確保不與之前的 progress 衝突
     print(f"\r{_ANSI_CLEAR_EOL}", end="")
-    
-    parts = [f"{PREFIX} 🟡 {source}{task_type}准备"]
-    parts.append(f"服务:{service_name}")
-    
+
+    parts = [f"{PREFIX} 🟡 {source}{task_type}準備"]
+    parts.append(f"服務:{service_name}")
+
     if model_name:
         parts.append(f"模型:{model_name}")
     if rule_name:
-        parts.append(f"规则:{rule_name}")
-    
+        parts.append(f"規則:{rule_name}")
+
     parts.append(f"ID:{request_id}")
-    
-    # 处理额外字段
+
+    # 處理額外欄位
     if extra:
         for key, value in extra.items():
             parts.append(f"{key}:{value}")
-    
+
     print(f"{parts[0]} | {' | '.join(parts[1:])}", flush=True)
 
 
@@ -112,26 +112,26 @@ def log_complete(
     source: str = None
 ) -> None:
     """
-    输出统一格式的完成日志（换行输出）
-    
-    格式: ✨ ✅ {来源}{任务}完成 | 服务:{service} | ID:{id} | 字符:{count} | 耗时:{time}
+    輸出統一格式的完成日誌（換行輸出）
+
+    格式: ✨ ✅ {來源}{任務}完成 | 服務:{service} | ID:{id} | 字元:{count} | 耗時:{time}
     """
-    # 强制回到行首且不换行清空当前行，然后输出新消息
+    # 強制回到行首且不換行清空目前行，然後輸出新訊息
     print(f"\r{_ANSI_CLEAR_EOL}", end="")
-    
+
     elapsed_str = format_elapsed_time(elapsed_ms)
     source_str = source if source else ""
     parts = [f"{PREFIX} ✅ {source_str}{task_type}完成"]
-    parts.append(f"服务:{service_name}")
+    parts.append(f"服務:{service_name}")
     parts.append(f"ID:{request_id}")
-    parts.append(f"字符:{char_count}")
-    parts.append(f"耗时:{elapsed_str}")
-    
-    # Ollama 模型卸载状态
+    parts.append(f"字元:{char_count}")
+    parts.append(f"耗時:{elapsed_str}")
+
+    # Ollama 模型解除安裝狀態
     if model_unloaded is not None:
-        unload_text = "模型已卸载" if model_unloaded else "模型保留"
+        unload_text = "模型已解除安裝" if model_unloaded else "模型保留"
         parts.append(unload_text)
-    
+
     print(f"{parts[0]} | {' | '.join(parts[1:])}", flush=True)
 
 
@@ -142,18 +142,18 @@ def log_error(
     source: str = None
 ) -> None:
     """
-    输出统一格式的错误日志（换行输出）
+    輸出統一格式的錯誤日誌（換行輸出）
     """
-    # 强制回到行首并清除当前行
+    # 強制回到行首並清除目前行
     print(f"\r{_ANSI_CLEAR_EOL}", end="")
     source_str = source if source else ""
-    print(f"{PREFIX} ❌ {source_str}{task_type}失败 | ID:{request_id} | 错误:{error_msg}", flush=True)
+    print(f"{PREFIX} ❌ {source_str}{task_type}失敗 | ID:{request_id} | 錯誤:{error_msg}", flush=True)
 
 
 def generate_request_id(req_type: str, service_type: Optional[str] = None, node_id: str = "0") -> str:
     """
-    生成统一格式的请求ID
-    格式: 请求类型_服务类型(可选)_NodeID_四位时间戳
+    生成統一格式的請求ID
+    格式: 請求型別_服務型別(可選)_NodeID_四位時間戳
     示例: trans_llm_12_3456
     """
     timestamp = str(int(time.time()))[-4:]
@@ -165,41 +165,41 @@ def generate_request_id(req_type: str, service_type: Optional[str] = None, node_
     return "_".join(parts)
 
 
-# ---日志格式化辅助函数---
+# ---日誌格式化輔助函式---
 
 def simplify_model_name(model: str) -> str:
     """
-    简化模型名称显示
-    
+    簡化模型名稱顯示
+
     示例:
         huihui_ai/qwen3-vl-abliterated:8b -> qwen3-vl-8b
         huihui_ai/qwen3-abliterated:14b -> qwen3-14b
-    
-    参数:
-        model: 完整模型名称
-    
+
+    引數:
+        model: 完整模型名稱
+
     返回:
-        简化后的模型名称
+        簡化後的模型名稱
     """
     if '/' in model:
         model = model.split('/')[-1]
     if ':' in model:
         name, size = model.split(':')
-        # 移除常见后缀
+        # 移除常見字尾
         name = name.replace('-abliterated', '').replace('-instruct', '').replace('-chat', '')
         return f"{name}-{size}"
     return model
 
 def format_model_with_thinking(model: str, thinking_disabled: bool = False) -> str:
     """
-    格式化模型名称，如果关闭思维链则添加🗯标识
-    
-    参数:
-        model: 模型名称
-        thinking_disabled: 是否关闭思维链
-    
+    格式化模型名稱，如果關閉思維鏈則新增🗯標識
+
+    引數:
+        model: 模型名稱
+        thinking_disabled: 是否關閉思維鏈
+
     返回:
-        格式化后的模型名称
+        格式化後的模型名稱
     """
     simplified = simplify_model_name(model)
     if thinking_disabled:
@@ -208,33 +208,33 @@ def format_model_with_thinking(model: str, thinking_disabled: bool = False) -> s
 
 def format_elapsed_time(elapsed_ms: int) -> str:
     """
-    格式化耗时显示
-    
-    参数:
-        elapsed_ms: 毫秒数
-    
+    格式化耗時顯示
+
+    引數:
+        elapsed_ms: 毫秒數
+
     返回:
-        格式化后的时间字符串（如 "6.5s"）
+        格式化後的時間字串（如 "6.5s"）
     """
     return f"{elapsed_ms/1000:.1f}s"
 
 
-# ====================进度日志系统====================
-# 统一的进度条管理器，支持单行覆盖刷新
+# ====================進度日誌系統====================
+# 統一的進度條管理器，支援單行覆蓋重新整理
 
 # ---ANSI 控制序列---
-_ANSI_CLEAR_EOL = "\033[K"  # 清除从光标位置到行末的内容
+_ANSI_CLEAR_EOL = "\033[K"  # 清除從游標位置到行末的內容
 
-# ---全局状态：追踪上一次输出长度（使用锁保护以支持并发）---
+# ---全域性狀態：追蹤上一次輸出長度（使用鎖保護以支援併發）---
 _global_last_output_len = 0
 _progress_lock = threading.Lock()
 
 
-# ---Windows 虚拟终端初始化---
+# ---Windows 虛擬終端初始化---
 def _enable_windows_vt():
     """
-    启用 Windows 虚拟终端处理
-    解决 Windows CMD/PowerShell 中 ANSI 转义序列兼容性问题
+    啟用 Windows 虛擬終端處理
+    解決 Windows CMD/PowerShell 中 ANSI 轉義序列相容性問題
     """
     if os.name == 'nt':
         try:
@@ -252,17 +252,17 @@ _enable_windows_vt()
 
 class ProgressBar:
     """
-    统一进度条管理器
-    
-    管理请求的完整生命周期：等待 → 生成 → 完成
-    通过 streaming 参数控制刷新频率：
-    - streaming=True: 高频刷新（每次更新都刷新）
-    - streaming=False: 仅在状态变化时刷新（等待→生成→完成）
-    
-    两种模式都使用单行覆盖（\r），区别仅在于刷新频率
+    統一進度條管理器
+
+    管理請求的完整生命週期：等待 → 生成 → 完成
+    透過 streaming 引數控制重新整理頻率：
+    - streaming=True: 高頻重新整理（每次更新都重新整理）
+    - streaming=False: 僅在狀態變化時重新整理（等待→生成→完成）
+
+    兩種模式都使用單行覆蓋（\r），區別僅在於重新整理頻率
     """
-    
-    # 状态常量
+
+    # 狀態常量
     STATE_WAITING = "waiting"
     STATE_GENERATING = "generating"
     STATE_DONE = "done"
@@ -276,15 +276,15 @@ class ProgressBar:
         source: str = None
     ):
         """
-        创建进度条
-        
-        参数:
-            request_id: 请求ID
-            service_name: 服务名称（如 Ollama, OpenAI）
-            extra_info: 额外信息（如 Context:2048 | Timeout:60s）
-            streaming: True=高频刷新，False=仅状态变化时刷新
-            task_type: 任务类型（用于统一日志）
-            source: 来源（前端/节点）
+        建立進度條
+
+        引數:
+            request_id: 請求ID
+            service_name: 服務名稱（如 Ollama, OpenAI）
+            extra_info: 額外資訊（如 Context:2048 | Timeout:60s）
+            streaming: True=高頻重新整理，False=僅狀態變化時重新整理
+            task_type: 任務型別（用於統一日誌）
+            source: 來源（前端/節點）
         """
         self._request_id = request_id
         self._service_name = service_name
@@ -292,30 +292,30 @@ class ProgressBar:
         self._streaming = streaming
         self._task_type = task_type
         self._source = source
-        
+
         self._state = self.STATE_WAITING
         self._char_count = 0
         self._start_time = time.perf_counter()
-        self._last_refresh_time = 0.0  # 新增：记录最后一次刷新时间，用于限流
+        self._last_refresh_time = 0.0  # 新增：記錄最後一次重新整理時間，用於限流
         self._closed = False
         self._stop_event = threading.Event()
         self._timer_thread = None
-        
-        # 1. 重置全局长度，开始新一轮进度跟踪
+
+        # 1. 重置全域性長度，開始新一輪進度跟蹤
         with _progress_lock:
             global _global_last_output_len
             _global_last_output_len = 0
-        
-        # 立即显示"等待响应"
+
+        # 立即顯示"等待響應"
         self._refresh(force=True)
-        
-        # 仅在流式模式下启动定时刷新线程（非流式模式采用静态日志，无需跳秒刷新）
+
+        # 僅在流式模式下啟動定時重新整理執行緒（非流式模式採用靜態日誌，無需跳秒重新整理）
         if self._streaming:
             self._timer_thread = threading.Thread(target=self._timer_loop, daemon=True)
             self._timer_thread.start()
-    
+
     def _format_elapsed(self) -> str:
-        """格式化耗时"""
+        """格式化耗時"""
         elapsed_sec = time.perf_counter() - self._start_time
         if elapsed_sec < 60:
             return f"{elapsed_sec:.1f}s"
@@ -323,239 +323,239 @@ class ProgressBar:
             minutes = int(elapsed_sec // 60)
             seconds = int(elapsed_sec % 60)
             return f"{minutes}m{seconds}s"
-    
+
     def _render(self) -> str:
-        """渲染当前进度条内容"""
+        """渲染目前進度條內容"""
         elapsed = self._format_elapsed()
-        
+
         if self._state == self.STATE_WAITING:
-            # 等待响应：✨ 🟠 等待Ollama响应...
-            # 流式模式下添加计时，非流式模式保持静态
-            base = f"{PREFIX} 🟠 等待{self._service_name}响应..."
+            # 等待響應：✨ 🟠 等待Ollama響應...
+            # 流式模式下新增計時，非流式模式保持靜態
+            base = f"{PREFIX} 🟠 等待{self._service_name}響應..."
             if not self._streaming:
                 return base
-            
+
             if self._extra_info:
                 return f"{base} | {self._extra_info} | {elapsed}"
             else:
                 return f"{base} | {elapsed}"
-        
+
         elif self._state == self.STATE_GENERATING:
-            # 流式模式：显示字符数和时间
-            # 静态模式：只显示简单的 "生成中..."
+            # 流式模式：顯示字元數和時間
+            # 靜態模式：只顯示簡單的 "生成中..."
             if self._streaming:
-                return f"{PREFIX} 🔵 生成中 | {self._char_count}字符 | {elapsed}"
+                return f"{PREFIX} 🔵 生成中 | {self._char_count}字元 | {elapsed}"
             else:
                 return f"{PREFIX} 🔵 生成中..."
-        
+
         else:
             return ""
-    
+
     def _refresh(self, force: bool = False) -> None:
-        """内部刷新方法：单行覆盖输出"""
+        """內部重新整理方法：單行覆蓋輸出"""
         if self._closed:
             return
-            
-        # 降频处理：如果非强制刷新，则限制最高频率为 0.3 秒一次，避免因环境不支持动态覆盖而疯狂刷屏
+
+        # 降頻處理：如果非強制重新整理，則限制最高頻率為 0.3 秒一次，避免因環境不支援動態覆蓋而瘋狂刷屏
         now = time.perf_counter()
         if not force and (now - self._last_refresh_time < 0.3):
             return
-            
+
         self._last_refresh_time = now
-        
+
         output = self._render()
         if not output:
             return
-        
+
         with _progress_lock:
             global _global_last_output_len
-            # 计算当前内容的显示宽度（解决中文/emoji 导致的 len() 不准问题）
+            # 計算目前內容的顯示寬度（解決中文/emoji 導致的 len() 不准問題）
             current_width = get_display_width(output)
-            
-            # 用空格填充以覆盖上一次更长的输出（兜底方案，应对 ANSI 失效）
+
+            # 用空格填充以覆蓋上一次更長的輸出（兜底方案，應對 ANSI 失效）
             padding = ""
             if _global_last_output_len > current_width:
                 padding = " " * (_global_last_output_len - current_width)
-            
-            # 使用 \r 回到行首，先发一次 ANSI 清行（如果环境支持，瞬间清空）
-            # 再输出内容 + 空格填充（应对 ANSI 失效）+ 再次清行（防止尾部残留）
-            # 增加 2 个空格缓冲避免与其他日志粘连
+
+            # 使用 \r 回到行首，先發一次 ANSI 清行（如果環境支援，瞬間清空）
+            # 再輸出內容 + 空格填充（應對 ANSI 失效）+ 再次清行（防止尾部殘留）
+            # 增加 2 個空格緩衝避免與其他日誌粘連
             print(f"\r{_ANSI_CLEAR_EOL}{output}{padding}{_ANSI_CLEAR_EOL}  ", end='', flush=True)
-            
-            # 记录本次显示的宽度（包含缓冲空格）
+
+            # 記錄本次顯示的寬度（包含緩衝空格）
             _global_last_output_len = current_width + len(padding)
 
     def _stop_timer(self):
-        """停止计时器线程"""
+        """停止計時器執行緒"""
         self._stop_event.set()
-        # 强制将状态标为已关闭，防止重入
+        # 強制將狀態標為已關閉，防止重入
         self._closed = True
 
     def _timer_loop(self):
-        """后台线程：仅在流式模式下定期刷新计时"""
+        """後台執行緒：僅在流式模式下定期重新整理計時"""
         try:
             while not self._stop_event.is_set() and not self._closed:
-                # 定时刷新当前内容（主要用于更新 WAITING 阶段的时间）
+                # 定時重新整理目前內容（主要用於更新 WAITING 階段的時間）
                 self._refresh(force=True)
-                
-                # 降低刷新频率：每 0.3 秒刷新一次，大幅减少不支持动态覆盖时的刷屏
+
+                # 降低重新整理頻率：每 0.3 秒重新整理一次，大幅減少不支援動態覆蓋時的刷屏
                 if self._stop_event.wait(0.3):
                     break
         except Exception:
-            pass # 守护线程异常不应影响主流程
-    
+            pass # 守護執行緒異常不應影響主流程
+
     def set_generating(self, char_count: int = 0) -> None:
         """
-        切换到"生成中"状态
-        
-        参数:
-            char_count: 当前字符数
+        切換到"生成中"狀態
+
+        引數:
+            char_count: 目前字元數
         """
         if self._closed or self._state == self.STATE_GENERATING:
             return
-        
+
         self._state = self.STATE_GENERATING
         self._char_count = char_count
-        self._refresh(force=True)  # 状态变化时总是强制刷新
-    
+        self._refresh(force=True)  # 狀態變化時總是強制重新整理
+
     def update(self, char_count: int) -> None:
         """
-        更新字符数
-        
-        流式模式：每次调用都刷新
-        静态模式：不刷新（避免刷屏）
-        
-        参数:
-            char_count: 当前字符数
+        更新字元數
+
+        流式模式：每次呼叫都重新整理
+        靜態模式：不重新整理（避免刷屏）
+
+        引數:
+            char_count: 目前字元數
         """
         if self._closed:
             return
-        
+
         self._char_count = char_count
-        
-        # 流式模式：高频刷新 (实际频率受 _refresh 内的降频限制)
+
+        # 流式模式：高頻重新整理 (實際頻率受 _refresh 內的降頻限制)
         if self._streaming:
             self._refresh(force=False)
-        # 静态模式：不在这里刷新，只有状态变化时才刷新
-    
+        # 靜態模式：不在這裡重新整理，只有狀態變化時才重新整理
+
     def done(self, message: str = None, char_count: int = None, elapsed_ms: int = None) -> None:
         """
-        完成请求
-        
-        参数:
-            message: 自定义完成消息（可选）
-            char_count: 最终字符数（可选）
-            elapsed_ms: 耗时毫秒（可选，不传则自动计算）
+        完成請求
+
+        引數:
+            message: 自訂完成訊息（可選）
+            char_count: 最終字元數（可選）
+            elapsed_ms: 耗時毫秒（可選，不傳則自動計算）
         """
         if self._closed:
             return
-        
+
         self._stop_timer()
         self._state = self.STATE_DONE
 
-        
-        # 重置全局长度
+
+        # 重置全域性長度
         with _progress_lock:
             global _global_last_output_len
             _global_last_output_len = 0
 
-        # 如果提供了 task_type，则使用统一日志
+        # 如果提供了 task_type，則使用統一日誌
         if hasattr(self, '_task_type') and self._task_type:
             log_complete(
-                self._task_type or "任务", 
-                self._request_id, 
-                self._service_name, 
+                self._task_type or "任務",
+                self._request_id,
+                self._service_name,
                 char_count if char_count is not None else self._char_count,
                 elapsed_ms if elapsed_ms is not None else int((time.perf_counter() - self._start_time) * 1000),
                 source=getattr(self, '_source', None)
             )
             return
 
-        # 降级兼容：原始 done 逻辑
-        # 计算耗时
+        # 降級相容：原始 done 邏輯
+        # 計算耗時
         if elapsed_ms is not None:
             elapsed = format_elapsed_time(elapsed_ms)
         else:
             elapsed = self._format_elapsed()
-        
-        # 使用传入的字符数或当前记录的字符数
+
+        # 使用傳入的字元數或目前記錄的字元數
         final_count = char_count if char_count is not None else self._char_count
-        
-        # 生成完成消息
+
+        # 生成完成訊息
         if message:
             final_msg = message
         else:
-            final_msg = f"{PREFIX} ✅ 完成 | 服务:{self._service_name} | ID:{self._request_id} | 字符:{final_count} | 耗时:{elapsed}"
-        
-        # 直接调用 log_complete 的思想：换行输出，不覆盖之前的内容
+            final_msg = f"{PREFIX} ✅ 完成 | 服務:{self._service_name} | ID:{self._request_id} | 字元:{final_count} | 耗時:{elapsed}"
+
+        # 直接呼叫 log_complete 的思想：換行輸出，不覆蓋之前的內容
         print(f"\r{_ANSI_CLEAR_EOL}{final_msg}", flush=True)
-    
+
     def error(self, message: str) -> None:
         """
-        输出错误消息（换行输出，不覆盖）
-        
-        参数:
-            message: 错误消息
+        輸出錯誤訊息（換行輸出，不覆蓋）
+
+        引數:
+            message: 錯誤訊息
         """
         if self._closed:
             return
-        
+
         self._stop_timer()
 
-        
-        # 重置全局长度
+
+        # 重置全域性長度
         with _progress_lock:
             global _global_last_output_len
             _global_last_output_len = 0
-            
-        # 如果提供了 task_type，则使用统一日志
+
+        # 如果提供了 task_type，則使用統一日誌
         if hasattr(self, '_task_type') and self._task_type:
-            log_error(self._task_type or "任务", self._request_id, message, source=getattr(self, '_source', None))
+            log_error(self._task_type or "任務", self._request_id, message, source=getattr(self, '_source', None))
             return
 
-        # 降级模式
+        # 降級模式
         print(f"\r{_ANSI_CLEAR_EOL}{message}", flush=True)
-    
+
     def cancel(self, message: str = None) -> None:
         """
-        取消请求（换行输出，不覆盖）
-        
-        参数:
-            message: 自定义取消消息（可选）
+        取消請求（換行輸出，不覆蓋）
+
+        引數:
+            message: 自訂取消訊息（可選）
         """
         if self._closed:
             return
-        
+
         self._stop_timer()
 
-        
-        # 重置全局长度
+
+        # 重置全域性長度
         with _progress_lock:
             global _global_last_output_len
             _global_last_output_len = 0
-            
-        cancel_msg = message or "任务被取消"
-        
-        # 如果提供了 task_type，则使用统一日志
+
+        cancel_msg = message or "任務被取消"
+
+        # 如果提供了 task_type，則使用統一日誌
         if hasattr(self, '_task_type') and self._task_type:
-            log_error(self._task_type or "任务", self._request_id, cancel_msg, source=getattr(self, '_source', None))
+            log_error(self._task_type or "任務", self._request_id, cancel_msg, source=getattr(self, '_source', None))
             return
 
-        # 降级模式
+        # 降級模式
         print(f"\r{_ANSI_CLEAR_EOL}{WARN_PREFIX} {cancel_msg} | ID:{self._request_id}", flush=True)
-    
+
     def __enter__(self):
         return self
-    
+
     def __exit__(self, *args):
         if not self._closed:
-            # 退出上下文时，如果没有显式调用 done/error，则视为成功完成
+            # 退出上下文時，如果沒有顯式呼叫 done/error，則視為成功完成
             self.done()
 
     def __del__(self):
-        """析构函数：确保对象被回收时停止计时器"""
+        """解構函式：確保物件被回收時停止計時器"""
         try:
-            # 仅在计时器还在运行时尝试停止
+            # 僅在計時器還在執行時嘗試停止
             if hasattr(self, '_stop_event') and not self._stop_event.is_set():
                 self._stop_timer()
         except:
@@ -568,49 +568,30 @@ class ProgressBar:
 
 
 
-# HTTP状态码到中文错误信息的映射
+# HTTP狀態碼到中文錯誤資訊的對映
 HTTP_STATUS_CODE_MESSAGES = {
-    400: "请求无效",
-    401: "身份验证失败-请检查您的API Key是否正确。",
-    403: "无权限访问-您没有权限访问此资源。",
-    404: "请求的资源不存在",
-    429: "请求频率过高-您已超出速率限制，请稍后再试。",
-    500: "服务器内部错误- 服务提供商端发生未知问题。",
-    502: "网关错误",
-    503: "服务不可用- 服务器当前无法处理请求，请稍后重试。",
-    504: "网关超时",
+    400: "請求無效",
+    401: "身份驗證失敗-請檢查您的API Key是否正確。",
+    403: "無許可權訪問-您沒有許可權訪問此資源。",
+    404: "請求的資源不存在",
+    429: "請求頻率過高-您已超出速率限制，請稍後再試。",
+    500: "伺服器內部錯誤- 服務提供商端發生未知問題。",
+    502: "閘道器錯誤",
+    503: "服務不可用- 伺服器目前無法處理請求，請稍後重試。",
+    504: "閘道器超時",
 }
 
-# 百度翻译API的错误码映射
-BAIDU_ERROR_CODE_MESSAGES = {
-    '52001': '请求超时，请重试',
-    '52002': '系统错误，请重试',
-    '52003': '未授权用户，请检查appid是否正确或服务是否开通',
-    '54000': '必填参数为空，请检查是否少传参数',
-    '54001': '签名错误，请检查appid和secret_key是否正确',
-    '54003': '访问频率受限，请降低您的调用频率，或进行身份认证后切换为高级版/尊享版',
-    '54004': '账户余额不足，请前往管理控制台充值',
-    '54005': '长query请求频繁，请降低长query的发送频率，3s后再试',
-    '58000': '客户端IP非法，检查个人资料里填写的IP地址是否正确，可前往开发者信息-基本信息修改',
-    '58001': '译文语言方向不支持，检查译文语言是否在语言列表里',
-    '58002': '服务当前已关闭，请前往百度管理控制台开启服务',
-    '58003': '此IP已被封禁',
-    '90107': '认证未通过或未生效，请前往我的认证查看认证进度',
-    '20003': '请求内容存在安全风险',
-}
-
-
-# ---错误处理函数---
+# ---錯誤處理函式---
 
 def _is_auth_error(error_text: str) -> bool:
     """
-    检查错误信息是否为认证相关错误
-    
-    参数:
-        error_text: 错误文本（小写）
-    
+    檢查錯誤資訊是否為認證相關錯誤
+
+    引數:
+        error_text: 錯誤文字（小寫）
+
     返回:
-        bool: 是否为认证错误
+        bool: 是否為認證錯誤
     """
     auth_keywords = [
         'invalid token',
@@ -623,263 +604,242 @@ def _is_auth_error(error_text: str) -> bool:
         'invalid key',
         'missing key',
         'invalid credentials',
-        '身份验证',
-        '认证失败',
+        '身份驗證',
+        '認證失敗',
         'token'
     ]
     return any(keyword in error_text for keyword in auth_keywords)
 
 def format_api_error(e: Exception, provider_display_name: str) -> str:
     """
-    格式化来自API的错误信息
-    纯httpx实现，不依赖openai库
-    
-    参数:
-        e: 异常对象
-        provider_display_name: 服务商显示名称
-    
-    返回:
-        str: 格式化后的错误信息
-    """
-    # 处理编码异常
-    if isinstance(e, UnicodeEncodeError):
-        return f"{provider_display_name} 网络请求编码异常: 检测到非法字符 (\u2026 或其他非 ASCII 字符)。请检查服务商配置中的 API Key 或 URL 是否包含多余的省略号、引号或空格。"
+    格式化來自API的錯誤資訊
+    純httpx實現，不依賴openai庫
 
-    # 处理httpx的HTTP错误
+    引數:
+        e: 異常物件
+        provider_display_name: 服務商顯示名稱
+
+    返回:
+        str: 格式化後的錯誤資訊
+    """
+    # 處理編碼異常
+    if isinstance(e, UnicodeEncodeError):
+        return f"{provider_display_name} 網路請求編碼異常: 檢測到非法字元 (\u2026 或其他非 ASCII 字元)。請檢查服務商設定中的 API Key 或 URL 是否包含多餘的省略號、引號或空格。"
+
+    # 處理httpx的HTTP錯誤
     try:
         import httpx
         if isinstance(e, httpx.HTTPStatusError):
             status_code = e.response.status_code
-            message = HTTP_STATUS_CODE_MESSAGES.get(status_code, "未知HTTP错误")
-            
+            message = HTTP_STATUS_CODE_MESSAGES.get(status_code, "未知HTTP錯誤")
+
             error_details_str = ""
             detail_msg = ""
-            
+
             try:
                 error_details = e.response.json()
                 detail_msg = error_details.get("message", "")
                 if isinstance(error_details.get("error"), dict):
                     detail_msg = error_details["error"].get("message", detail_msg)
-                
+
                 if detail_msg:
-                    error_details_str = f" | 详情: {detail_msg}"
+                    error_details_str = f" | 詳情: {detail_msg}"
             except (json.JSONDecodeError, AttributeError):
                 try:
                     if hasattr(e.response, 'text') and e.response.text:
                         detail_msg = e.response.text[:200]
-                        error_details_str = f" | 原始响应: {detail_msg}"
+                        error_details_str = f" | 原始響應: {detail_msg}"
                 except Exception:
                     pass
-            
-            # ---智能识别认证错误并提供友好提示---
+
+            # ---智慧識別認證錯誤並提供友好提示---
             combined_error_text = f"{message} {detail_msg}".lower()
             if status_code == 401 or _is_auth_error(combined_error_text):
-                return f"{provider_display_name} 认证失败: 未配置API Key或API Key无效，请在服务商配置中填写正确的API Key"
-                    
-            return f"{provider_display_name} API错误: {message} (状态码: {status_code}){error_details_str}"
+                return f"{provider_display_name} 認證失敗: 未設定API Key或API Key無效，請在服務商設定中填寫正確的API Key"
+
+            return f"{provider_display_name} API錯誤: {message} (狀態碼: {status_code}){error_details_str}"
     except Exception:
         pass
-        
-    # 对于其他类型的异常，返回其类型和基本信息
-    return f"{provider_display_name} 服务请求异常: ({type(e).__name__}) {str(e)}"
+
+    # 對於其他型別的異常，返回其型別和基本資訊
+    return f"{provider_display_name} 服務請求異常: ({type(e).__name__}) {str(e)}"
 
 
-def format_baidu_translate_error(error_data: dict) -> str:
-    """
-    格式化百度翻译API的错误信息
-    
-    参数:
-        error_data: 百度API返回的错误数据
-    
-    返回:
-        str: 格式化后的错误信息
-    """
-    if not isinstance(error_data, dict):
-        return "未知的百度翻译错误格式"
-        
-    error_code = str(error_data.get('error_code'))
-    if error_code in BAIDU_ERROR_CODE_MESSAGES:
-        return f"百度翻译错误: {BAIDU_ERROR_CODE_MESSAGES[error_code]} (代码: {error_code})"
-    
-    error_msg = error_data.get('error_msg', '未知错误')
-    return f"百度翻译错误: {error_msg} (代码: {error_code})"
-
-
-# ---图像处理函数---
+# ---影像處理函式---
 
 def get_optimal_image_params(image_count: int = 1) -> tuple:
     """
-    根据图像数量智能计算最佳的分辨率和质量参数
-    目标：保证API能返回完整结果，同时尽可能保持图像质量
-    
-    参数:
-        image_count: 图像数量 (1-32)
-    
+    根據影像數量智慧計算最佳的解析度和品質引數
+    目標：保證API能返回完整結果，同時儘可能保持影像品質
+
+    引數:
+        image_count: 影像數量 (1-32)
+
     返回:
         tuple: (max_size: tuple, quality: int, compression_level: str)
     """
     if image_count <= 1:
-        # 单图：使用中等质量
+        # 單圖：使用中等品質
         return (1024, 1024), 75, "中等"
     elif image_count <= 3:
-        # 1-3帧：保持较高质量
-        return (1024, 1024), 70, "较高"
+        # 1-3幀：保持較高品質
+        return (1024, 1024), 70, "較高"
     elif image_count <= 6:
-        # 4-6帧：降低分辨率，保持中等质量
+        # 4-6幀：降低解析度，保持中等品質
         return (768, 768), 70, "中等"
     elif image_count <= 10:
-        # 7-10帧：进一步降低分辨率和质量
-        return (640, 640), 65, "较低"
+        # 7-10幀：進一步降低解析度和品質
+        return (640, 640), 65, "較低"
     elif image_count <= 16:
-        # 11-16帧：使用低分辨率
+        # 11-16幀：使用低解析度
         return (512, 512), 60, "低"
     else:
-        # 17-32帧：最大压缩，保证能处理
-        return (480, 480), 55, "极低"
+        # 17-32幀：最大壓縮，保證能處理
+        return (480, 480), 55, "極低"
 
 
 def preprocess_image(
     image_data: str,
-    max_size: tuple = None,  # 改为可选，支持自动计算
-    quality: int = None,  # 改为可选，支持自动计算
+    max_size: tuple = None,  # 改為可選，支援自動計算
+    quality: int = None,  # 改為可選，支援自動計算
     request_id: Optional[str] = None,
     silent: bool = False,
-    image_count: int = 1  # 新增：总图像数量，用于动态调整
+    image_count: int = 1  # 新增：總影像數量，用於動態調整
 ) -> str:
     """
-    预处理图像数据（压缩和调整大小）
-    
-    参数:
-        image_data: Base64编码的图像数据
-        max_size: 最大尺寸，默认为None（自动计算）
-        quality: JPEG压缩质量 (1-100)，默认为None（自动计算）
-        request_id: 请求ID，用于日志输出
-        silent: 是否静默模式（不输出日志）
-        image_count: 总图像数量，用于多图场景的智能优化
-    
+    預處理影像資料（壓縮和調整大小）
+
+    引數:
+        image_data: Base64編碼的影像資料
+        max_size: 最大尺寸，預設為None（自動計算）
+        quality: JPEG壓縮品質 (1-100)，預設為None（自動計算）
+        request_id: 請求ID，用於日誌輸出
+        silent: 是否靜默模式（不輸出日誌）
+        image_count: 總影像數量，用於多圖場景的智慧優化
+
     返回:
-        str: 处理后的图像数据
+        str: 處理後的影像資料
     """
     try:
-        # 智能计算最佳参数
+        # 智慧計算最佳引數
         if max_size is None or quality is None:
             optimal_size, optimal_quality, compression_level = get_optimal_image_params(image_count)
             max_size = max_size or optimal_size
             quality = quality or optimal_quality
         else:
-            compression_level = "自定义"
-        
-        # 检查是否为base64编码的图像数据
+            compression_level = "自訂"
+
+        # 檢查是否為base64編碼的影像資料
         if image_data.startswith('data:image'):
-            # 提取base64数据
+            # 提取base64資料
             header, encoded = image_data.split(",", 1)
             image_bytes = base64.b64decode(encoded)
             original_bytes = len(image_bytes)
-            
-            # 打开图像
+
+            # 開啟影像
             img = Image.open(BytesIO(image_bytes))
             original_size = img.size
-            
-            # 计算缩放比例
+
+            # 計算縮放比例
             if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
                 img.thumbnail(max_size, Image.Resampling.LANCZOS)
-            
-            # 转换为RGB（如果是RGBA）
+
+            # 轉換為RGB（如果是RGBA）
             if img.mode in ('RGBA', 'LA', 'P'):
                 background = Image.new('RGB', img.size, (255, 255, 255))
                 if img.mode == 'P':
                     img = img.convert('RGBA')
                 background.paste(img, mask=img.split()[-1] if img.mode in ('RGBA', 'LA') else None)
                 img = background
-            
-            # 压缩图像
+
+            # 壓縮影像
             buffer = BytesIO()
             img.save(buffer, format="JPEG", quality=quality, optimize=True)
             compressed_bytes = buffer.getvalue()
             compressed_size = len(compressed_bytes)
-            
-            # 编码为base64
+
+            # 編碼為base64
             compressed_b64 = base64.b64encode(compressed_bytes).decode('utf-8')
             processed_image_data = f"data:image/jpeg;base64,{compressed_b64}"
-            
-            # 输出日志
+
+            # 輸出日誌
             if not silent:
                 compression_ratio = (1 - compressed_size / original_bytes) * 100 if original_bytes > 0 else 0
-                
-                # 多图场景显示压缩等级
+
+                # 多圖場景顯示壓縮等級
                 if image_count > 1:
                     print(
-                        f"{REQUEST_PREFIX} 🟡 图像预处理 | "
+                        f"{REQUEST_PREFIX} 🟡 影像預處理 | "
                         f"尺寸:{original_size}→{img.size} | "
                         f"大小:{original_bytes/1024:.1f}KB→{compressed_size/1024:.1f}KB | "
-                        f"压缩率:{compression_ratio:.1f}% | "
-                        f"等级:{compression_level} ({image_count}帧)"
+                        f"壓縮率:{compression_ratio:.1f}% | "
+                        f"等級:{compression_level} ({image_count}幀)"
                     )
                 else:
                     print(
-                        f"{REQUEST_PREFIX} 🟡 图像预处理完成 | "
+                        f"{REQUEST_PREFIX} 🟡 影像預處理完成 | "
                         f"尺寸:{original_size}→{img.size} | "
                         f"大小:{original_bytes/1024:.1f}KB→{compressed_size/1024:.1f}KB | "
-                        f"压缩率:{compression_ratio:.1f}%"
+                        f"壓縮率:{compression_ratio:.1f}%"
                     )
-            
+
             return processed_image_data
-        
-        # 如果不是base64编码的图像数据，直接返回
+
+        # 如果不是base64編碼的影像資料，直接返回
         return image_data
-    
+
     except Exception as e:
         if not silent:
-            print(f"{WARN_PREFIX} ❌图像预处理失败 | 请求ID:{request_id} | 错误:{str(e)}")
-        # 预处理失败时返回原始图像数据
+            print(f"{WARN_PREFIX} ❌影像預處理失敗 | 請求ID:{request_id} | 錯誤:{str(e)}")
+        # 預處理失敗時返回原始影像資料
         return image_data
 
 
 def get_model_max_images(model: str) -> int:
     """
-    根据模型名称推断最大支持图像数
-    
-    策略：乐观默认，已知模型给精确上限，未知模型给安全默认值(10)
+    根據模型名稱推斷最大支援影像數
+
+    策略：樂觀預設，已知模型給精確上限，未知模型給安全預設值(10)
     """
     model_lower = (model or "").lower()
-    
-    # Gemini系列：超大上下文支持大量图像
+
+    # Gemini系列：超大上下文支援大量影像
     if "gemini" in model_lower or "google" in model_lower:
         return 3000
-    
-    # Qwen系列：直接给予 100 张上限
+
+    # Qwen系列：直接給予 100 張上限
     if "qwen" in model_lower:
         return 100
-        
-    # 智谱GLM系列
+
+    # 智譜GLM系列
     if "glm" in model_lower:
         if "4.6v" in model_lower:
             return 100
         return 5
-        
+
     # GPT-4 / GPT-5 系列
     if "gpt-4" in model_lower or "gpt-5" in model_lower:
         return 100
-        
+
     # Claude 系列
     if "claude" in model_lower:
         return 20
-        
+
     # Grok 系列
     if "grok" in model_lower:
         return 20
-        
-    # 含视觉关键词的模型（兜底）
+
+    # 含視覺關鍵詞的模型（兜底）
     if any(keyword in model_lower for keyword in ["vision", "visual", "vl", "multimodal"]):
         return 100
-        
-    # 默认：乐观允许，给安全上限 10
+
+    # 預設：樂觀允許，給安全上限 10
     return 10
 
 
 def check_multi_image_support(provider: str, model: str) -> tuple:
     """
-    兼容保留的旧 API，内部路由到 get_model_max_images。
+    相容保留的舊 API，內部路由到 get_model_max_images。
     """
     limit = get_model_max_images(model)
     return (True, limit)

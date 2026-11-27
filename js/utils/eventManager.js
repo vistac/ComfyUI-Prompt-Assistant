@@ -1,18 +1,18 @@
 /**
  * 事件管理器
- * 统一管理所有与事件相关的操作，包括DOM事件、鼠标事件等
+ * 統一管理所有與事件相關的操作，包括DOM事件、滑鼠事件等
  */
 
 import { logger } from './logger.js';
 
 class EventManager {
-    // 事件存储 - 使用Map嵌套Map来存储事件和监听器
+    // 事件儲存 - 使用Map巢狀Map來儲存事件和監聽器
     static listeners = new Map();
 
-    // 全局鼠标位置
+    // 全域性滑鼠位置
     static mousePosition = { x: 0, y: 0 };
 
-    // 初始化状态标记
+    // 初始化狀態標記
     static initialized = false;
     static _mouseHandler = null;
 
@@ -20,56 +20,56 @@ class EventManager {
      * 初始化事件管理器
      */
     static init() {
-        // 严格检查避免重复初始化
+        // 嚴格檢查避免重複初始化
         if (this.initialized) {
             return true;
         }
 
         try {
-            // 设置全局鼠标跟踪
+            // 設定全域性滑鼠跟蹤
             this.setupGlobalMouseTracking();
 
             this.initialized = true;
             logger.log("事件管理器 | 初始化完成");
             return true;
         } catch (error) {
-            logger.error(`事件管理器 | 初始化失败 | ${error.message}`);
+            logger.error(`事件管理器 | 初始化失敗 | ${error.message}`);
             return false;
         }
     }
 
     /**
-     * 设置全局鼠标位置跟踪
+     * 設定全域性滑鼠位置跟蹤
      */
     static setupGlobalMouseTracking() {
-        // 移除可能存在的旧监听器
+        // 移除可能存在的舊監聽器
         if (this._mouseHandler) {
             document.removeEventListener('mousemove', this._mouseHandler);
         }
 
-        // 创建新的鼠标处理函数
+        // 建立新的滑鼠處理函式
         this._mouseHandler = (e) => {
-            // 更新鼠标位置
+            // 更新滑鼠位置
             this.mousePosition.x = e.clientX;
             this.mousePosition.y = e.clientY;
 
-            // 触发自定义事件
+            // 觸發自訂事件
             this.emit('global_mouse_move', e);
         };
 
-        // 添加鼠标监听
+        // 新增滑鼠監聽
         document.addEventListener('mousemove', this._mouseHandler);
     }
 
     /**
-     * 获取当前鼠标位置
+     * 取得目前滑鼠位置
      */
     static getMousePosition() {
         return { ...this.mousePosition };
     }
 
     /**
-     * 判断鼠标是否在元素上方
+     * 判斷滑鼠是否在元素上方
      */
     static isMouseOverElement(element) {
         if (!element) return false;
@@ -88,46 +88,46 @@ class EventManager {
     }
 
     /**
-     * 添加事件监听器
+     * 新增事件監聽器
      */
     static on(eventKey, id, callback) {
-        // 参数验证
+        // 引數驗證
         if (!eventKey || !id || typeof callback !== 'function') {
-            logger.error(`事件注册失败 | 无效参数 | 事件: ${eventKey}`);
+            logger.error(`事件註冊失敗 | 無效引數 | 事件: ${eventKey}`);
             return false;
         }
 
-        // 获取或创建事件监听器集合
+        // 取得或建立事件監聽器集合
         if (!this.listeners.has(eventKey)) {
             this.listeners.set(eventKey, new Map());
         }
 
         const listeners = this.listeners.get(eventKey);
 
-        // 检查是否已存在相同ID的监听器
+        // 檢查是否已存在相同ID的監聽器
         if (listeners.has(id)) {
-            return true; // 已存在，静默返回
+            return true; // 已存在，靜默返回
         }
 
-        // 添加新的监听器
+        // 新增新的監聽器
         listeners.set(id, callback);
         return true;
     }
 
     /**
-     * 移除事件监听器
+     * 移除事件監聽器
      */
     static off(eventKey, id) {
-        // 参数验证
+        // 引數驗證
         if (!eventKey || !id) return false;
 
-        // 检查事件和监听器是否存在
+        // 檢查事件和監聽器是否存在
         if (!this.listeners.has(eventKey)) return false;
 
         const listeners = this.listeners.get(eventKey);
         const removed = listeners.delete(id);
 
-        // 如果该事件没有监听器了，则删除整个事件
+        // 如果該事件沒有監聽器了，則刪除整個事件
         if (listeners.size === 0) {
             this.listeners.delete(eventKey);
         }
@@ -136,23 +136,23 @@ class EventManager {
     }
 
     /**
-     * 触发事件
+     * 觸發事件
      */
     static emit(eventKey, ...args) {
         if (!eventKey) return false;
 
-        // 检查事件是否有监听器
+        // 檢查事件是否有監聽器
         if (!this.listeners.has(eventKey)) return false;
 
         const listeners = this.listeners.get(eventKey);
         if (listeners.size === 0) return false;
 
-        // 执行所有监听器
+        // 執行所有監聽器
         for (const [id, callback] of listeners.entries()) {
             try {
                 callback(...args);
             } catch (error) {
-                logger.error(`事件处理错误 | 事件: ${eventKey}, ID: ${id} | 错误: ${error.message}`);
+                logger.error(`事件處理錯誤 | 事件: ${eventKey}, ID: ${id} | 錯誤: ${error.message}`);
             }
         }
 
@@ -160,8 +160,8 @@ class EventManager {
     }
 
     /**
-     * 添加DOM事件监听器
-     * 简化的辅助方法，返回用于移除监听器的函数
+     * 新增DOM事件監聽器
+     * 簡化的輔助方法，返回用於移除監聽器的函式
      */
     static addDOMListener(element, event, handler, options = false) {
         if (!element || !event || typeof handler !== 'function') {
@@ -176,8 +176,8 @@ class EventManager {
     }
 
     /**
-     * 创建防抖函数
-     * 限制函数调用频率
+     * 建立防抖函式
+     * 限制函式呼叫頻率
      */
     static debounce(func, wait = 100) {
         let timeout;
@@ -188,7 +188,7 @@ class EventManager {
     }
 
     /**
-     * 注册元素的悬停事件（简化版本）
+     * 註冊元素的懸停事件（簡化版本）
      */
     static registerHoverEvents(element, id, onEnter, onLeave) {
         if (!element) return () => { };
@@ -210,7 +210,7 @@ class EventManager {
      */
     static cleanup(keepGlobalEvents = true) {
         if (keepGlobalEvents) {
-            // 保留全局事件，清理其他事件
+            // 保留全域性事件，清理其他事件
             const globalEvents = ['global_mouse_move'];
 
             for (const [eventKey, listeners] of this.listeners.entries()) {
@@ -219,16 +219,16 @@ class EventManager {
                 }
             }
         } else {
-            // 清理所有事件和监听器
+            // 清理所有事件和監聽器
             this.listeners.clear();
 
-            // 移除全局鼠标监听
+            // 移除全域性滑鼠監聽
             if (this._mouseHandler) {
                 document.removeEventListener('mousemove', this._mouseHandler);
                 this._mouseHandler = null;
             }
 
-            // 重置状态
+            // 重置狀態
             this.initialized = false;
         }
     }
