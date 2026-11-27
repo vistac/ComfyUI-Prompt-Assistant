@@ -18,6 +18,7 @@ const BTN_BASE =
     "h-8 rounded-lg p-2 text-xs";
 
 const DIALOG_ID = "pa-translation-dialog-style";
+const SPINNER_PREVIEW = false;
 const SECTION_HEADINGS = [
     "subject_definitions",
     "summary",
@@ -194,6 +195,36 @@ function injectStyle() {
 .pa-translation-dialog .pa-translation-apply:disabled { opacity: .4; cursor: default; }
 .pa-translation-dialog .pa-translation-send { right: 10px; background: #27272a; }
 .pa-translation-dialog .pa-translation-send:hover { background: #3f3f46; }
+.pa-translation-dialog .pa-translation-spinner {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: rgba(24, 24, 27, 0.92);
+    pointer-events: none;
+}
+.pa-translation-dialog .pa-translation-spinner[hidden] { display: none; }
+.pa-translation-dialog .pa-translation-spinner span {
+    width: 4px;
+    height: 12px;
+    border-radius: 2px;
+    background: #3b82f6;
+    animation: pa-translation-bar 0.8s ease-in-out infinite;
+}
+.pa-translation-dialog .pa-translation-spinner span:nth-child(2) { animation-delay: 0.12s; }
+.pa-translation-dialog .pa-translation-spinner span:nth-child(3) { animation-delay: 0.24s; }
+.pa-translation-dialog .pa-translation-spinner span:nth-child(4) { animation-delay: 0.36s; }
+.pa-translation-dialog .pa-translation-spinner span:nth-child(5) { animation-delay: 0.48s; }
+@keyframes pa-translation-bar {
+    0%, 100% { height: 10px; }
+    50% { height: 30px; }
+}
 `;
     document.head.appendChild(style);
 }
@@ -259,6 +290,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
     let applyPromptButton;
     let originalApplyButton;
     let originalApplyTimer = null;
+    let responseSpinner = null;
     let chatRequestId = null;
     let chatBusy = false;
     let stickToBottom = true;
@@ -376,6 +408,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
         stickToBottom = true;
         promptInput.readOnly = true;
         promptInput.disabled = true;
+        if (responseSpinner && !SPINNER_PREVIEW) responseSpinner.hidden = false;
         chatBusy = true;
         regenerateButton.disabled = true;
         applyPromptButton.disabled = true;
@@ -404,6 +437,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
                 request_id: requestId,
             }, (chunk) => {
                 if (disposed || requestId !== chatRequestId) return;
+                if (!SPINNER_PREVIEW && responseSpinner && !responseSpinner.hidden) responseSpinner.hidden = true;
                 promptInput.value += chunk;
                 if (stickToBottom) {
                     promptInput.scrollTop = promptInput.scrollHeight;
@@ -429,6 +463,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             if (!disposed) {
                 promptInput.readOnly = false;
                 promptInput.disabled = false;
+                if (!SPINNER_PREVIEW && responseSpinner) responseSpinner.hidden = true;
                 chatBusy = false;
                 regenerateButton.disabled = false;
                 applyPromptButton.disabled = !strictResponseReady();
@@ -524,6 +559,12 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             applyPromptButton.title = "同步到左右欄（英文→左、中文分析→右）";
             applyPromptButton.disabled = true;
             responseField.field.appendChild(applyPromptButton);
+
+            responseSpinner = document.createElement("div");
+            responseSpinner.className = "pa-translation-spinner";
+            responseSpinner.hidden = !SPINNER_PREVIEW;
+            for (let i = 0; i < 5; i++) responseSpinner.appendChild(document.createElement("span"));
+            responseField.field.appendChild(responseSpinner);
 
             const chatSplitter = document.createElement("div");
             chatSplitter.className = "pa-translation-chat-splitter";
