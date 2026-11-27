@@ -286,6 +286,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
     let translationStatus;
     let promptInput;
     let chatInput;
+    let chatSendButton = null;
     let regenerateButton;
     let applyPromptButton;
     let originalApplyButton;
@@ -367,16 +368,17 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
         textarea.readOnly = readOnly;
         if (label) field.append(label, textarea);
         else field.append(textarea);
+        let sendButton = null;
         if (options.send) {
-            const send = document.createElement("button");
-            send.type = "button";
-            send.className = "pa-translation-send";
-            send.title = "送出 Chat";
-            send.innerHTML = '<i class="pi pi-send"></i>';
-            send.addEventListener("click", options.send);
-            field.appendChild(send);
+            sendButton = document.createElement("button");
+            sendButton.type = "button";
+            sendButton.className = "pa-translation-send";
+            sendButton.title = "送出 Chat";
+            sendButton.innerHTML = '<i class="pi pi-send"></i>';
+            sendButton.addEventListener("click", options.send);
+            field.appendChild(sendButton);
         }
-        return { field, label, textarea };
+        return { field, label, textarea, sendButton };
     };
 
     const syncSections = (source, target) => {
@@ -408,6 +410,8 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
         stickToBottom = true;
         promptInput.readOnly = true;
         promptInput.disabled = true;
+        chatInput.disabled = true;
+        if (chatSendButton) chatSendButton.disabled = true;
         if (responseSpinner && !SPINNER_PREVIEW) responseSpinner.hidden = false;
         chatBusy = true;
         regenerateButton.disabled = true;
@@ -463,6 +467,8 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             if (!disposed) {
                 promptInput.readOnly = false;
                 promptInput.disabled = false;
+                chatInput.disabled = false;
+                if (chatSendButton) chatSendButton.disabled = false;
                 if (!SPINNER_PREVIEW && responseSpinner) responseSpinner.hidden = true;
                 chatBusy = false;
                 regenerateButton.disabled = false;
@@ -560,12 +566,6 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             applyPromptButton.disabled = true;
             responseField.field.appendChild(applyPromptButton);
 
-            responseSpinner = document.createElement("div");
-            responseSpinner.className = "pa-translation-spinner";
-            responseSpinner.hidden = !SPINNER_PREVIEW;
-            for (let i = 0; i < 5; i++) responseSpinner.appendChild(document.createElement("span"));
-            responseField.field.appendChild(responseSpinner);
-
             const chatSplitter = document.createElement("div");
             chatSplitter.className = "pa-translation-chat-splitter";
             chatSplitter.setAttribute("role", "separator");
@@ -583,7 +583,14 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             });
             chatInputField.field.classList.add("pa-translation-chat-input");
             chatInput = chatInputField.textarea;
+            chatSendButton = chatInputField.sendButton;
             chatInput.placeholder = "問問提示詞助手…";
+
+            responseSpinner = document.createElement("div");
+            responseSpinner.className = "pa-translation-spinner";
+            responseSpinner.hidden = !SPINNER_PREVIEW;
+            for (let i = 0; i < 5; i++) responseSpinner.appendChild(document.createElement("span"));
+            chatInputField.field.appendChild(responseSpinner);
             chatInput.addEventListener("keydown", (event) => {
                 if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
                     event.preventDefault();
