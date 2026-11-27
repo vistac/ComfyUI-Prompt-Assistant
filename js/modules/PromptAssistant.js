@@ -21,7 +21,7 @@ import { nodeMountService, RENDER_MODE } from "../services/NodeMountService.js";
 import { AssistantContainer, ANCHOR_POSITION } from "./AssistantContainer.js";
 import { PopupManager } from "../utils/popupManager.js";
 import { MarkdownNoteTranslate } from "../utils/markdownNoteTranslate.js";
-import { showPromptTranslationDialog } from "./translationDialog.js";
+import { showPromptTranslationDialog, beginGlobalQuery, endGlobalQuery } from "./translationDialog.js";
 import { detectMode, extractionPrompt, translationSystemPrompt } from "./promptChatPrompt.js";
 
 
@@ -2210,11 +2210,6 @@ class PromptAssistant {
                                             busy: true,
                                             dialog: promptDialog,
                                         });
-                                        // 與翻譯同時開始產生 Chat Response，讓串流在翻譯期間就能看到
-                                        promptDialog.startChat().then(() => {
-                                            const session = translationSessions.get(sessionKey);
-                                            if (session) session.busy = false;
-                                        });
                                     }
                                 };
 
@@ -2297,6 +2292,11 @@ class PromptAssistant {
                                 // 取得翻譯服務設定
                                 let result;
                                 let streamContent = '';  // 用於流式收集內容
+                                let promptTranslationBusy = false;
+                                if (isPromptTarget && promptDialog) {
+                                    beginGlobalQuery();
+                                    promptTranslationBusy = true;
+                                }
                                 try {
                                     if (isPromptTarget) {
                                         // Prompt node：先取得完整譯文，再開預覽 Dialog
@@ -2337,6 +2337,10 @@ class PromptAssistant {
                                         throw new Error('翻譯服務返回空結果');
                                     }
                                 } catch (error) {
+                                    if (promptTranslationBusy) {
+                                        endGlobalQuery();
+                                        promptTranslationBusy = false;
+                                    }
                                     if (promptDialog) {
                                         promptDialog.dispose();
                                         promptDialog = null;
@@ -2363,6 +2367,22 @@ class PromptAssistant {
 
                                     if (isPromptTarget) {
                                         promptDialog?.setTranslation(formattedText);
+                                        if (promptDialog) {
+                                            // 翻譯完成後才開始 Chat；先 begin chat，再結束 translation，
+                                            // 讓全域 spinner 不會在兩個 query 間閃一下。
+                                            const chatPromise = promptDialog.startChat();
+                                            if (promptTranslationBusy) {
+                                                endGlobalQuery();
+                                                promptTranslationBusy = false;
+                                            }
+                                            chatPromise?.then(() => {
+                                                const session = translationSessions.get(sessionKey);
+                                                if (session) session.busy = false;
+                                            });
+                                        } else if (promptTranslationBusy) {
+                                            endGlobalQuery();
+                                            promptTranslationBusy = false;
+                                        }
                                         return {
                                             success: true,
                                             useCache: false,

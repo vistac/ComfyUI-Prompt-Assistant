@@ -18,7 +18,29 @@ const BTN_BASE =
     "h-8 rounded-lg p-2 text-xs";
 
 const DIALOG_ID = "pa-translation-dialog-style";
-const SPINNER_PREVIEW = false;
+const activeBusyListeners = new Set();
+let globalQueryCount = 0;
+
+function notifyGlobalBusy() {
+    const busy = globalQueryCount > 0;
+    for (const listener of [...activeBusyListeners]) {
+        try {
+            listener(busy);
+        } catch {
+            // ignore listener errors
+        }
+    }
+}
+
+export function beginGlobalQuery() {
+    globalQueryCount += 1;
+    notifyGlobalBusy();
+}
+
+export function endGlobalQuery() {
+    globalQueryCount = Math.max(0, globalQueryCount - 1);
+    notifyGlobalBusy();
+}
 const SECTION_HEADINGS = [
     "subject_definitions",
     "summary",
@@ -197,7 +219,7 @@ function injectStyle() {
 .pa-translation-dialog .pa-translation-send:hover { background: #3f3f46; }
 .pa-translation-dialog .pa-translation-spinner {
     position: absolute;
-    top: 8px;
+    bottom: 8px;
     left: 8px;
     z-index: 20;
     display: flex;
@@ -294,9 +316,11 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
     let responseSpinner = null;
     let chatRequestId = null;
     let chatBusy = false;
+    let chatReady = false;
     let stickToBottom = true;
     let disposed = false;
     let refreshOriginalApply = () => {};
+    let applyBusyUi = () => {};
     let syncResponseToPanels = () => false;
 
     const hide = () => {
@@ -321,6 +345,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
     const dispose = () => {
         if (!modal || disposed) return;
         disposed = true;
+        activeBusyListeners.delete(applyBusyUi);
         if (originalApplyTimer) clearInterval(originalApplyTimer);
         cancelChat();
         const modalToRemove = modal;
@@ -410,10 +435,8 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
         stickToBottom = true;
         promptInput.readOnly = true;
         promptInput.disabled = true;
-        chatInput.disabled = true;
-        if (chatSendButton) chatSendButton.disabled = true;
-        if (responseSpinner && !SPINNER_PREVIEW) responseSpinner.hidden = false;
         chatBusy = true;
+        beginGlobalQuery();
         regenerateButton.disabled = true;
         applyPromptButton.disabled = true;
 
@@ -441,7 +464,6 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
                 request_id: requestId,
             }, (chunk) => {
                 if (disposed || requestId !== chatRequestId) return;
-                if (!SPINNER_PREVIEW && responseSpinner && !responseSpinner.hidden) responseSpinner.hidden = true;
                 promptInput.value += chunk;
                 if (stickToBottom) {
                     promptInput.scrollTop = promptInput.scrollHeight;
@@ -463,15 +485,12 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             logger.error(`產生 Chat Prompt 失敗: ${error.message}`);
             return { success: false, error: error.message };
         } finally {
-            if (!disposed && chatRequestId) chatRequestId = null;
+            if (chatRequestId) chatRequestId = null;
+            chatBusy = false;
+            endGlobalQuery();
             if (!disposed) {
                 promptInput.readOnly = false;
                 promptInput.disabled = false;
-                chatInput.disabled = false;
-                if (chatSendButton) chatSendButton.disabled = false;
-                if (!SPINNER_PREVIEW && responseSpinner) responseSpinner.hidden = true;
-                chatBusy = false;
-                regenerateButton.disabled = false;
                 applyPromptButton.disabled = !strictResponseReady();
                 if (autoSync) syncResponseToPanels();
             }
@@ -484,7 +503,8 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
         translationInput.disabled = false;
         translationStatus.textContent = value ? "已完成" : "沒有內容";
         translationStatus.className = "text-xs opacity-70";
-        regenerateButton.disabled = chatBusy;
+        chatReady = Boolean(value);
+        applyBusyUi(globalQueryCount > 0);
     };
 
     modal = createSettingsDialog({
@@ -585,10 +605,12 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             chatInput = chatInputField.textarea;
             chatSendButton = chatInputField.sendButton;
             chatInput.placeholder = "問問提示詞助手…";
+            chatInput.disabled = true;
+            if (chatSendButton) chatSendButton.disabled = true;
 
             responseSpinner = document.createElement("div");
             responseSpinner.className = "pa-translation-spinner";
-            responseSpinner.hidden = !SPINNER_PREVIEW;
+            responseSpinner.hidden = true;
             for (let i = 0; i < 5; i++) responseSpinner.appendChild(document.createElement("span"));
             chatInputField.field.appendChild(responseSpinner);
             chatInput.addEventListener("keydown", (event) => {
@@ -618,6 +640,17 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             };
             refreshOriginalApply();
             originalApplyTimer = setInterval(refreshOriginalApply, 400);
+
+            applyBusyUi = (busy) => {
+                if (disposed) return;
+                if (responseSpinner) responseSpinner.hidden = !busy;
+                const canChat = chatReady && !busy;
+                chatInput.disabled = !canChat;
+                if (chatSendButton) chatSendButton.disabled = !canChat;
+                if (regenerateButton) regenerateButton.disabled = !canChat;
+            };
+            activeBusyListeners.add(applyBusyUi);
+            applyBusyUi(globalQueryCount > 0);
 
             syncSections(originalField.textarea, translatedField.textarea);
             syncSections(translatedField.textarea, originalField.textarea);
