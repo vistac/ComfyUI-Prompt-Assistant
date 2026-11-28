@@ -20,7 +20,16 @@
     z-index: var(--settings-modal-z-index);
     border: 1px solid var(--p-dialog-border-color);
     box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6) !important;
-    background-color: var(--p-dialog-background);
+    background: #000 !important;
+    color: #e5e5e5;
+}
+
+.caption-frame-dialog .p-dialog-header,
+.caption-frame-dialog .p-dialog-content,
+.caption-frame-dialog .p-dialog-footer,
+.caption-frame-dialog .controls-container,
+.caption-frame-dialog .frame-list-container {
+    background: #000 !important;
 }
 
 /* --- 标题栏视频信息样式 --- */
@@ -455,4 +464,70 @@
     pointer-events: none;
     z-index: 10;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+/* Dark dialog timeline visibility */
+.caption-frame-dialog .frame-marker-track {
+    background: #2f2f33 !important;
+    border-top: 4px solid #71717a !important;
+    border-left: 1px solid #52525b !important;
+    border-right: 1px solid #52525b !important;
+    border-bottom: 1px solid #52525b !important;
+}
+
+.caption-frame-dialog .timeline-slider-thumb,
+.caption-frame-dialog .timeline-slider-thumb::before {
+    background: #3b82f6 !important;
+}
+
+.caption-frame-dialog .frame-marker {
+    background: #3b82f6 !important;
+}
+
+.caption-frame-dialog .frame-marker:hover {
+    background: #60a5fa !important;
+}
+
+.caption-frame-dialog .frame-marker-temp {
+    background: #22c55e !important;
+}
+
+.caption-frame-dialog .frame-marker-range {
+    background: rgba(34, 197, 94, 0.25) !important;
+    border-left: 2px solid #22c55e !important;
+    border-right: 2px solid #22c55e !important;
+}
+
+.caption-frame-dialog .frame-marker-range:hover {
+    background: rgba(34, 197, 94, 0.35) !important;
+}
+
+.caption-frame-dialog .range-handle:hover {
+    background: rgba(34, 197, 94, 0.5) !important;
+}
+
+.caption-frame-dialog .drag-label {
+    background: #3b82f6 !important;
+    color: #fff !important;
+}
+
+.caption-frame-dialog .frame-tag.frame-tag-single {
+    background: #2563eb !important;
+    border-color: #2563eb !important;
+}
+
+.caption-frame-dialog .frame-tag.frame-tag-single:hover {
+    background: #1d4ed8 !important;
+}
+
+.caption-frame-dialog .frame-tag.frame-tag-range {
+    background: #16a34a !important;
+    border-color: #16a34a !important;
+}
+
+.caption-frame-dialog .frame-tag.frame-tag-range:hover {
+    background: #15803d !important;
+}
+
+.caption-frame-dialog .frame-tag .remove-frame {
+    color: #fff !important;
 }
