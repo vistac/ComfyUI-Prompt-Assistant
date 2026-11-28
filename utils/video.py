@@ -173,3 +173,182 @@ def get_video_frame_info(video_path, force_rate=0):
                 reader.close()
             except Exception:
                 pass
+
+
+# ---影片自動抽幀（scene / keyframe / uniform fallback）---
+
+import re
+import shutil
+import subprocess
+
+from .video_sampling import (
+    compute_manual_target, compute_target_frame_count,
+    select_caption_frame_times, select_manual_segment_frame_times,
+)
+
+
+def _ffmpeg_exe():
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg")
+
+
+def _ffprobe_exe():
+    return shutil.which("ffprobe")
+
+
+def get_keyframe_times(video_path, timeout=120):
+    ffprobe = _ffprobe_exe()
+    if not ffprobe:
+        return []
+    cmd = [
+        ffprobe, "-v", "error", "-select_streams", "v:0",
+        "-skip_frame", "nokey",
+        "-show_entries", "frame=best_effort_timestamp_time",
+        "-of", "csv=p=0", video_path,
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except Exception:
+        return []
+    times = []
+    for line in result.stdout.splitlines():
+        line = line.strip().strip(",")
+        if not line:
+            continue
+        try:
+            times.append(float(line))
+        except ValueError:
+            pass
+    return sorted(set(times))
+
+
+def detect_scene_times(video_path, threshold=0.3, timeout=180):
+    ffmpeg = _ffmpeg_exe()
+    if not ffmpeg:
+        return []
+    cmd = [
+        ffmpeg, "-hide_banner", "-i", video_path, "-an", "-sn",
+        "-vf", f"select='gt(scene,{threshold})',showinfo",
+        "-f", "null", "-",
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except Exception:
+        return []
+    times = []
+    for match in re.finditer(r"pts_time:([0-9]+(?:\.[0-9]+)?)", result.stderr):
+        try:
+            times.append(float(match.group(1)))
+        except ValueError:
+            pass
+    return sorted(set(times))
+
+
+def extract_frame_at_time(video_path, time_value, max_edge=896, quality=3):
+    ffmpeg = _ffmpeg_exe()
+    if not ffmpeg:
+        return None
+    cmd = [
+        ffmpeg, "-v", "error", "-ss", f"{max(0.0, float(time_value)):.3f}",
+        "-i", video_path, "-frames:v", "1",
+        "-vf", f"scale='min({int(max_edge)},iw)':-2",
+        "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", str(int(quality)), "-",
+    ]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, timeout=60, check=False
+        )
+    except Exception:
+        return None
+    if result.returncode != 0 or not result.stdout:
+        return None
+    return "data:image/jpeg;base64," + base64.b64encode(result.stdout).decode("utf-8")
+
+
+def extract_frames_at_times(video_path, times, max_edge=896, quality=3):
+    frames = []
+    for time_value in times:
+        data_url = extract_frame_at_time(
+            video_path, time_value, max_edge=max_edge, quality=quality
+        )
+        if data_url:
+            frames.append({"time": float(time_value), "image": data_url})
+    return frames
+
+
+def prepare_video_caption_frames(
+    video_path,
+    model_max=100,
+    hard_max=24,
+    scene_threshold=0.3,
+    segments=None,
+    fps=None,
+):
+    fps_override = fps
+    info = get_video_frame_info(video_path)
+    if not info.get("success"):
+        return {"success": False, "error": info.get("error", "無法讀取影片資訊")}
+
+    duration = float(info.get("duration") or 0)
+    fps = float(info.get("actual_fps") or info.get("original_fps") or 0)
+    if duration <= 0 and fps > 0 and info.get("actual_total_frames"):
+        duration = float(info["actual_total_frames"]) / fps
+    if duration <= 0:
+        return {"success": False, "error": "無法取得影片長度"}
+
+    keyframes = get_keyframe_times(video_path)
+    scenes = detect_scene_times(video_path, threshold=scene_threshold)
+    effective_fps = float(fps_override or fps or info.get("actual_fps") or info.get("original_fps") or 0)
+    if segments:
+        if effective_fps <= 0:
+            return {"success": False, "error": "無法取得影片 fps"}
+        try:
+            target = compute_manual_target(
+                segments, effective_fps, model_max=model_max, hard_max=hard_max
+            )
+            if target < len(segments):
+                return {"success": False, "error": "片段數超過模型可送幀數，請合併片段"}
+            times = select_manual_segment_frame_times(
+                segments,
+                effective_fps,
+                keyframe_times=keyframes,
+                scene_times=scenes,
+                target=target,
+                model_max=model_max,
+                hard_max=hard_max,
+            )
+        except ValueError as exc:
+            return {"success": False, "error": str(exc)}
+    else:
+        target = compute_target_frame_count(duration, model_max=model_max, hard_max=hard_max)
+        times = select_caption_frame_times(
+            duration, keyframe_times=keyframes, scene_times=scenes, target=target
+        )
+    if not times:
+        return {"success": False, "error": "無法選擇影片幀"}
+
+    if len(times) <= 8:
+        max_edge = 896
+    else:
+        max_edge = 768
+    frames = extract_frames_at_times(video_path, times, max_edge=max_edge)
+    if not frames:
+        return {"success": False, "error": "ffmpeg 無法抽出影片幀"}
+    return {
+        "success": True,
+        "duration": duration,
+        "fps": fps,
+        "target": target,
+        "fps": effective_fps,
+        "segments": segments or None,
+        "keyframes": len(keyframes),
+        "scenes": len(scenes),
+        "frames": frames,
+    }

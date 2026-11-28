@@ -7,6 +7,7 @@ import { app } from "../../../../scripts/app.js";
 import { api } from "../../../../scripts/api.js";
 import { createSettingsDialog, createInputGroup, createTooltip, createConfirmPopup } from "../modules/uiComponents.js";
 import { APIService } from "../services/api.js";
+import { findConnectedVideo } from "../services/videoSource.js";
 
 // 引入專用樣式檔案（保留用於影片播放器特定的佈局樣式）
 const link = document.createElement("link");
@@ -17,6 +18,35 @@ document.head.appendChild(link);
 
 // 彈窗狀態跟蹤（防止重複開啟）
 let isDialogOpen = false;
+
+function collectManualSegments(selectedFrames) {
+    const ranges = [];
+    const singles = [];
+    for (const item of selectedFrames || []) {
+        if (typeof item === "string" && item.includes("-")) {
+            const [start, end] = item.split("-").map(Number);
+            if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+                ranges.push({ start, end });
+            }
+        } else {
+            const frame = Number(item);
+            if (Number.isFinite(frame)) singles.push(Math.round(frame));
+        }
+    }
+    const filteredSingles = singles.filter(
+        (frame) => !ranges.some((range) => frame >= range.start && frame <= range.end)
+    );
+    const segments = [
+        ...ranges,
+        ...filteredSingles.map((frame) => ({ start: frame, end: frame })),
+    ].sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let i = 1; i < segments.length; i++) {
+        if (segments[i].start <= segments[i - 1].end) {
+            throw new Error("片段不能重疊");
+        }
+    }
+    return segments;
+}
 
 app.registerExtension({
     name: "ComfyUI.PromptAssistant.CaptionFrame",
@@ -62,16 +92,18 @@ app.registerExtension({
 /**
  * 顯示影片抽幀工具彈窗
  * @param {Object} node 目前節點例項
+ * @param {Object} options { mode: 'floating', videoInfo, onConfirm }
  */
-async function showFrameExtractionModal(node) {
+export async function showFrameExtractionModal(node, options = {}) {
     // 防止重複開啟
     if (isDialogOpen) {
         return;
     }
     isDialogOpen = true;
 
+    const floating = options.mode === "floating";
     // 1. 取得連線的影片資訊
-    const videoInfo = await findConnectedVideo(node);
+    const videoInfo = options.videoInfo || await findConnectedVideo(node);
 
     if (!videoInfo) {
         isDialogOpen = false;
@@ -179,7 +211,7 @@ async function showFrameExtractionModal(node) {
     };
 
     // 初始化已選幀狀態
-    if (state.widgets.manualIndex?.value) {
+    if (!floating && state.widgets.manualIndex?.value) {
         state.widgets.manualIndex.value.split(',').forEach(p => {
             p = p.trim();
             if (!p) return;
@@ -193,8 +225,8 @@ async function showFrameExtractionModal(node) {
 
     // 3. 建立通用設定彈窗
     createSettingsDialog({
-        title: '🎬 影片手動抽幀工具',
-        saveButtonText: '確認應用',
+        title: floating ? '🎬 選取影生文片段' : '🎬 影片手動抽幀工具',
+        saveButtonText: floating ? '確認片段' : '確認應用',
         cancelButtonText: '取消',
         saveButtonIcon: 'pi-check',
         disableBackdropAndCloseOnClickOutside: true, // 不需要模態遮罩層，允許互動
@@ -212,7 +244,19 @@ async function showFrameExtractionModal(node) {
         },
 
         // 儲存回撥
-        onSave: () => {
+        onSave: async () => {
+            if (floating) {
+                const segments = collectManualSegments(state.selectedFrames);
+                if (!segments.length) throw new Error("請先標記片段");
+                if (options.onConfirm) {
+                    await options.onConfirm({
+                        segments,
+                        fps: state.fps,
+                        videoInfo,
+                    });
+                }
+                return;
+            }
             const sorted = Array.from(state.selectedFrames).sort((a, b) => {
                 const getStart = v => typeof v === 'string' ? parseInt(v.split('-')[0]) : v;
                 return getStart(a) - getStart(b);
@@ -760,6 +804,37 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     });
     playbackControls.appendChild(muteBtnObj.btn);
 
+
+    const getRangesExcept = (excludeItem = null) => {
+        const ranges = [];
+        state.selectedFrames.forEach((item) => {
+            if (item === excludeItem) return;
+            if (typeof item === 'string' && item.includes('-')) {
+                const [start, end] = item.split('-').map(Number);
+                if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+                    ranges.push({ start, end });
+                }
+            }
+        });
+        return ranges;
+    };
+
+    const rangeOverlaps = (start, end, excludeItem = null) => {
+        return getRangesExcept(excludeItem).some(
+            (range) => start <= range.end && end >= range.start
+        );
+    };
+
+    const neighborBounds = (start, end, excludeItem = null) => {
+        let prevEnd = -1;
+        let nextStart = state.totalFrames;
+        for (const range of getRangesExcept(excludeItem)) {
+            if (range.end < start) prevEnd = Math.max(prevEnd, range.end);
+            if (range.start > end) nextStart = Math.min(nextStart, range.start);
+        }
+        return { prevEnd, nextStart };
+    };
+
     // 3. 標記控制按鈕組 (右側)
     const markerControls = document.createElement("div");
     markerControls.className = "playback-controls";
@@ -767,20 +842,25 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     markerControls.style.display = "flex";
     markerControls.style.gap = "8px";
 
-    markerControls.appendChild(createBtn("標記目前幀", "pi-thumbtack", () => {
+    const markFrameBtn = createBtn("", "pi-thumbtack", () => {
         state.selectedFrames.add(state.currentFrameIndex);
         renderTags();
-    }, "primary").btn);
+    }, "primary").btn;
+    markFrameBtn.title = "標記目前幀";
+    markFrameBtn.setAttribute("aria-label", "標記目前幀");
+    markerControls.appendChild(markFrameBtn);
 
-    markerControls.appendChild(createBtn("範圍", "pi-step-backward-alt", () => {
+    const rangeStartBtn = createBtn("", "pi-flag", () => {
         state.rangeStart = state.currentFrameIndex;
         // 在軌道上顯示臨時閃爍標記
         renderRangeStartMarker();
-    }, "success").btn);
+    }, "success").btn;
+    rangeStartBtn.title = "設定片段起點";
+    rangeStartBtn.setAttribute("aria-label", "設定片段起點");
+    markerControls.appendChild(rangeStartBtn);
 
-    markerControls.appendChild(createBtn("範圍", "pi-step-forward-alt", (e) => {
+    const rangeEndBtn = createBtn("", "pi-flag-fill", (e) => {
         if (state.rangeStart === null) {
-            // 使用氣泡對話方塊提示使用者
             const button = e.target.closest('button');
             createConfirmPopup({
                 target: button,
@@ -795,11 +875,23 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         }
         const rangeEnd = state.currentFrameIndex;
         if (rangeEnd < state.rangeStart) {
-            // 使用氣泡對話方塊提示使用者
             const button = e.target.closest('button');
             createConfirmPopup({
                 target: button,
                 message: '終點必須大於起點',
+                icon: 'pi-exclamation-triangle',
+                singleButton: true,
+                confirmLabel: '確定',
+                position: 'top',
+                onConfirm: () => { }
+            });
+            return;
+        }
+        if (rangeOverlaps(state.rangeStart, rangeEnd)) {
+            const button = e.target.closest('button');
+            createConfirmPopup({
+                target: button,
+                message: '片段不能重疊',
                 icon: 'pi-exclamation-triangle',
                 singleButton: true,
                 confirmLabel: '確定',
@@ -813,7 +905,10 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         // 移除臨時標記並渲染範圍標記
         removeRangeStartMarker();
         renderTags();
-    }, "success", "right").btn);
+    }, "danger").btn;
+    rangeEndBtn.title = "設定片段終點";
+    rangeEndBtn.setAttribute("aria-label", "設定片段終點");
+    markerControls.appendChild(rangeEndBtn);
 
     controlsContainer.appendChild(playbackControls);
     controlsContainer.appendChild(markerControls);
@@ -959,6 +1054,7 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                     let dragLabel = null;
                     const originalStart = start;
                     const originalEnd = end;
+                    const { prevEnd } = neighborBounds(originalStart, originalEnd, item);
 
                     const onMouseMove = (moveEvent) => {
                         if (!isDragging) {
@@ -974,8 +1070,9 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                         const newPercent = Math.max(0, Math.min(1, offsetX / trackRect.width));
                         const newStart = Math.round(newPercent * (totalFrames - 1));
 
-                        // 限制不能超過結束幀
-                        const clampedStart = Math.max(0, Math.min(originalEnd - 1, newStart));
+                        // 限制不能超過結束幀，也不能覆蓋前一個片段
+                        const minStart = prevEnd + 1;
+                        const clampedStart = Math.max(minStart, Math.min(originalEnd - 1, newStart));
 
                         // 更新位置和寬度（使用統一的百分比轉換）
                         const newLeftPercent = frameToPercent(clampedStart);
@@ -1028,6 +1125,7 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                     let dragLabel = null;
                     const originalStart = start;
                     const originalEnd = end;
+                    const { nextStart } = neighborBounds(originalStart, originalEnd, item);
 
                     const onMouseMove = (moveEvent) => {
                         if (!isDragging) {
@@ -1043,8 +1141,9 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                         const newPercent = Math.max(0, Math.min(1, offsetX / trackRect.width));
                         const newEnd = Math.round(newPercent * (totalFrames - 1));
 
-                        // 限制不能小於起始幀
-                        const clampedEnd = Math.max(originalStart + 1, Math.min(totalFrames - 1, newEnd));
+                        // 限制不能小於起始幀，也不能覆蓋下一個片段
+                        const maxEnd = Math.min(totalFrames - 1, nextStart - 1);
+                        const clampedEnd = Math.max(originalStart + 1, Math.min(maxEnd, newEnd));
 
                         // 更新寬度（使用統一的百分比轉換）
                         const leftPercent = frameToPercent(originalStart);
@@ -1103,6 +1202,7 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                     const originalStart = start;
                     const originalEnd = end;
                     const rangeWidth = originalEnd - originalStart;
+                    const { prevEnd, nextStart } = neighborBounds(originalStart, originalEnd, item);
 
                     const onMouseMove = (moveEvent) => {
                         if (!isDragging) {
@@ -1121,13 +1221,15 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                         let newStart = originalStart + deltaFrames;
                         let newEnd = originalEnd + deltaFrames;
 
-                        // 限制範圍不能超出邊界
-                        if (newStart < 0) {
-                            newStart = 0;
-                            newEnd = rangeWidth;
-                        } else if (newEnd >= totalFrames) {
-                            newEnd = totalFrames - 1;
-                            newStart = newEnd - rangeWidth;
+                        // 限制範圍不能超出邊界，也不能覆蓋其他片段
+                        const minStart = prevEnd + 1;
+                        const maxEnd = Math.min(totalFrames - 1, nextStart - 1);
+                        if (maxEnd - minStart >= rangeWidth) {
+                            newStart = Math.max(minStart, Math.min(maxEnd - rangeWidth, newStart));
+                            newEnd = newStart + rangeWidth;
+                        } else {
+                            newStart = originalStart;
+                            newEnd = originalEnd;
                         }
 
                         // 更新位置（使用統一的百分比轉換）
@@ -1338,133 +1440,4 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     // --- 初始化：載入第一幀 ---
     loadFrame(0);
     renderTags();
-}
-
-/**
- * 遞迴查詢連線的影片源
- * @param {Object} node 起始節點
- * @returns {Promise<Object|null>} 影片資訊物件 {url, filename, type}
- */
-async function findConnectedVideo(node) {
-    if (!node.inputs) return null;
-
-    // 輔助函式：從節點提取影片檔案資訊
-    const extractVideoFile = (node) => {
-        let filename = null;
-        let subfolder = "";
-        let type = "input";
-        let forceRate = 0;
-
-        // 檢測是否為VideoHelperSuite的Load Video節點
-        const isLoadVideoNode = node.type?.includes("VHS_LoadVideo");
-
-        // 策略1: 從 serialize.widgets_values 取得
-        if (node.serialize) {
-            const serialized = node.serialize();
-            if (serialized?.widgets_values?.length > 0) {
-                filename = serialized.widgets_values[0];
-            }
-        }
-
-        // 策略2: 從 widgets 取得
-        if (!filename && node.widgets?.length > 0) {
-            for (const w of node.widgets) {
-                if (w.value && typeof w.value === 'string' && w.value.length > 0) {
-                    filename = w.value;
-                    break;
-                }
-            }
-        }
-
-        // 策略3: 從 properties 取得
-        if (!filename && node.properties) {
-            filename = node.properties.video || node.properties.filename || node.properties.upload;
-        }
-
-        // 提取force_rate引數（來自VideoHelperSuite的Load Video節點）
-        if (node.widgets) {
-            const forceRateWidget = node.widgets.find(w => w.name === "force_rate");
-            if (forceRateWidget && forceRateWidget.value != null) {
-                forceRate = parseFloat(forceRateWidget.value);
-            }
-        }
-
-        if (filename) {
-            return { filename, subfolder, type, forceRate, fromLoadNode: isLoadVideoNode };
-        }
-        return null;
-    };
-
-    // 輔助函式：遞迴遍歷圖
-    const findVideoSource = (currentNode, visited = new Set()) => {
-        if (!currentNode || visited.has(currentNode.id)) return null;
-        visited.add(currentNode.id);
-
-        // 檢查目前節點是否有影片檔案
-        const videoFile = extractVideoFile(currentNode);
-        if (videoFile) return videoFile;
-
-        // 遞迴查詢上游節點
-        if (currentNode.inputs) {
-            for (const input of currentNode.inputs) {
-                if (input.link) {
-                    const link = app.graph.links[input.link];
-                    if (link) {
-                        const sourceNode = app.graph.getNodeById(link.origin_id);
-                        const result = findVideoSource(sourceNode, visited);
-                        if (result) return result;
-                    }
-                }
-            }
-        }
-        return null;
-    };
-
-    // 1. 優先查詢 Video 型別輸入
-    const videoInput = node.inputs.find(i => i.name === "影片" || i.type === "VIDEO");
-    if (videoInput?.link) {
-        const link = app.graph.links[videoInput.link];
-        if (link) {
-            const originNode = app.graph.getNodeById(link.origin_id);
-            const videoFile = findVideoSource(originNode);
-            if (videoFile) {
-                const params = new URLSearchParams(videoFile);
-                return {
-                    url: api.apiURL("/view?" + params.toString()),
-                    filename: videoFile.filename,
-                    type: videoFile.type,
-                    forceRate: videoFile.forceRate || 0,
-                    fromLoadNode: videoFile.fromLoadNode || false
-                };
-            }
-        }
-    }
-
-    // 2. 查詢 Image 型別輸入（影像序列）
-    const imageInput = node.inputs.find(i => i.name === "影像序列" || i.type === "IMAGE");
-    if (imageInput?.link) {
-        const link = app.graph.links[imageInput.link];
-        if (link) {
-            const originNode = app.graph.getNodeById(link.origin_id);
-            const videoFile = findVideoSource(originNode);
-
-            if (videoFile) {
-                const params = new URLSearchParams(videoFile);
-                return {
-                    url: api.apiURL("/view?" + params.toString()),
-                    filename: videoFile.filename,
-                    type: videoFile.type,
-                    forceRate: videoFile.forceRate || 0,
-                    fromLoadNode: videoFile.fromLoadNode || false
-                };
-            } else {
-                return {
-                    type: "image_sequence",
-                    error: "檢測到影像序列輸入，但無法追溯到原始影片檔案。請確保影像序列來自影片載入節點（如 VHS Load Video）。"
-                };
-            }
-        }
-    }
-
-    return null;
 }

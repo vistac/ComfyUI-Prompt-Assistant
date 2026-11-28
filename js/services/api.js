@@ -1014,7 +1014,7 @@ class APIService {
         });
     }
 
-    static async createCaptionJob({ nodeId, imageKey, image, workflowId = "" }) {
+    static async createCaptionJob({ nodeId, imageKey, image, workflowId = "", kind = "image", video = null, selectionMode = "auto", segments = null, fps = null }) {
         const response = await fetch(this.getApiUrl('/caption/jobs'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1022,6 +1022,11 @@ class APIService {
                 node_id: nodeId,
                 image_key: imageKey,
                 workflow_id: workflowId,
+                kind,
+                video,
+                selection_mode: selectionMode,
+                segments,
+                fps,
                 image,
             }),
         });

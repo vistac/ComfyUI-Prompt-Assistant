@@ -14,6 +14,8 @@ import { nodeMountService, RENDER_MODE } from "../services/NodeMountService.js";
 import { AssistantContainer, ANCHOR_POSITION } from "./AssistantContainer.js";
 import { PopupManager } from "../utils/popupManager.js";
 import { showImageCaptionDialog } from "./imageCaptionDialog.js";
+import { findConnectedVideo, videoSourceKey } from "../services/videoSource.js";
+import { showFrameExtractionModal } from "../node/captionFrame.js";
 
 
 
@@ -59,8 +61,15 @@ class ImageCaption {
      * @param {boolean} debug - 是否列印除錯日誌
      * @returns {boolean} 是否是允許的節點型別
      */
+    _isVideoNode(node) {
+        if (!node) return false;
+        const ports = [...(node.inputs || []), ...(node.outputs || [])];
+        return ports.some((port) => String(port?.type || "").toUpperCase().includes("VIDEO"));
+    }
+
     _isAllowedNodeType(node, debug = false) {
         if (!node || !node.type) return false;
+        if (this._isVideoNode(node)) return true;
 
         // 允許的節點型別列表（可根據實際情況調整）
         const allowedTypes = [
@@ -134,6 +143,12 @@ class ImageCaption {
             }
         }
 
+        if (this._isVideoNode(node)) {
+            result.hasValidImage = true;
+            result.isValid = true;
+            return result;
+        }
+
         // 檢查節點是否有有效影像
         if (node.imgs && Array.isArray(node.imgs) && node.imgs.length > 0) {
             const imageIndex = node.imageIndex || 0;
@@ -170,6 +185,9 @@ class ImageCaption {
         // 檢查節點型別是否允許
         if (!this._isAllowedNodeType(node)) {
             return false;
+        }
+        if (this._isVideoNode(node)) {
+            return true;
         }
 
         // 檢查節點是否有imgs屬性
@@ -458,7 +476,7 @@ class ImageCaption {
             // Create AssistantContainer instance
             const container = new AssistantContainer({
                 nodeId: assistant.nodeId,
-                type: 'image', // Uses image-assistant-container class
+                type: this._isVideoNode(assistant.node) ? 'video' : 'image',
                 anchorPosition: locationSetting,
                 enableDragSort: true,
                 onButtonOrderChange: (order) => {
@@ -570,7 +588,7 @@ class ImageCaption {
         return { image, imageKey, workflowId };
     }
 
-    async _getCaptionServiceMenu() {
+    async _getCaptionServiceMenu(assistant) {
         let services = [];
         let currentVLMService = null;
         let currentVLMModel = null;
@@ -637,12 +655,23 @@ class ImageCaption {
         if (serviceMenuItems.length === 0) {
             serviceMenuItems.push({ label: "沒有可用的 VLM 服務", disabled: true });
         }
-        return [{
+        const items = [{
             label: "選擇服務",
             icon: '<span class="pi pi-sparkles"></span>',
             submenuAlign: 'bottom',
             children: serviceMenuItems
         }];
+        if (assistant && this._isVideoNode(assistant.node)) {
+            items.push({ type: "separator" });
+            items.push({
+                label: "手動選片段",
+                icon: '<span class="pi pi-flag"></span>',
+                onClick: async () => {
+                    await this.openManualVideoSegments(assistant);
+                },
+            });
+        }
+        return items;
     }
 
     async handleImageToText(assistant) {
@@ -674,10 +703,90 @@ class ImageCaption {
         }
     }
 
+
+    async _startVideoJob(assistant, video, force = false, options = {}) {
+        const selectionMode = options.selectionMode || "auto";
+        const segments = selectionMode === "manual" ? options.segments : null;
+        const fps = selectionMode === "manual" ? Number(options.fps || 0) : null;
+        let imageKey = videoSourceKey(video);
+        if (!imageKey) throw new Error("無法建立影片來源 key");
+        if (selectionMode === "manual") {
+            imageKey += ":manual:" + this._hashString(JSON.stringify({ fps, segments }));
+        }
+        const workflowId = String(app.graph?.id || app.graph?.extra?.workflow_id || "");
+        if (!force) {
+            const existing = await APIService.getLatestCaptionJob(assistant.node.id, imageKey);
+            if (existing) {
+                return { job: existing, info: { imageKey, video, workflowId, selectionMode, segments, fps } };
+            }
+        }
+        const job = await APIService.createCaptionJob({
+            nodeId: String(assistant.node.id),
+            imageKey,
+            workflowId,
+            kind: "video",
+            video: {
+                filename: video.filename,
+                type: video.type || "input",
+                subfolder: video.subfolder || "",
+                forceRate: Number(video.forceRate || 0),
+            },
+            selectionMode,
+            segments,
+            fps,
+        });
+        return { job, info: { imageKey, video, workflowId, selectionMode, segments, fps } };
+    }
+
+    async openManualVideoSegments(assistant) {
+        try {
+            const video = await findConnectedVideo(assistant.node);
+            if (!video) throw new Error("找不到可追溯的影片檔");
+            if (video.error) throw new Error(video.error);
+            await showFrameExtractionModal(assistant.node, {
+                mode: "floating",
+                videoInfo: video,
+                onConfirm: async ({ segments, fps }) => {
+                    const { job, info } = await this._startVideoJob(
+                        assistant, video, false, { selectionMode: "manual", segments, fps }
+                    );
+                    this._openCaptionJob(assistant, job, info);
+                },
+            });
+        } catch (error) {
+            logger.error(`手動影生文失敗: ${error.message}`);
+            app.extensionManager.toast.add({
+                severity: "error",
+                summary: "手動影生文失敗",
+                detail: error.message,
+                life: 5000
+            });
+        }
+    }
+
+    async handleVideoToText(assistant) {
+        try {
+            const video = await findConnectedVideo(assistant.node);
+            if (!video) throw new Error("找不到可追溯的影片檔");
+            if (video.error) throw new Error(video.error);
+            const { job, info } = await this._startVideoJob(assistant, video);
+            this._openCaptionJob(assistant, job, info);
+        } catch (error) {
+            logger.error(`影生文失敗: ${error.message}`);
+            app.extensionManager.toast.add({
+                severity: "error",
+                summary: "影生文失敗",
+                detail: error.message,
+                life: 5000
+            });
+        }
+    }
+
     _openCaptionJob(assistant, job, info) {
         assistant.captionImageInfo = info;
         const dialog = showImageCaptionDialog({
             job,
+            title: job.kind === "video" || info?.video ? "影生文" : "圖生文",
             onCancel: async (current) => {
                 assistant.captionPollToken = (assistant.captionPollToken || 0) + 1;
                 try {
@@ -695,20 +804,34 @@ class ImageCaption {
             },
             onRegenerate: async () => {
                 try {
-                    const currentInfo = assistant.captionImageInfo || this._resolveNodeImage(assistant.node);
-                    let image = await APIService.imageToBase64(currentInfo.image);
+                    const currentInfo = assistant.captionImageInfo;
+                    if (currentInfo?.video) {
+                        const video = await findConnectedVideo(assistant.node);
+                        if (!video) throw new Error("找不到可追溯的影片檔");
+                        if (video.error) throw new Error(video.error);
+                        const manualOptions = currentInfo.selectionMode === "manual"
+                            ? { selectionMode: "manual", segments: currentInfo.segments, fps: currentInfo.fps }
+                            : {};
+                        const { job: nextJob, info: nextInfo } = await this._startVideoJob(
+                            assistant, video, true, manualOptions
+                        );
+                        this._openCaptionJob(assistant, nextJob, nextInfo);
+                        return;
+                    }
+                    const imageInfo = currentInfo || this._resolveNodeImage(assistant.node);
+                    let image = await APIService.imageToBase64(imageInfo.image);
                     if (!image) throw new Error("影像轉換失敗");
                     if (typeof image !== 'string') throw new Error(`影像資料型別錯誤: ${typeof image}`);
                     if (!image.startsWith('data:image')) image = `data:image/jpeg;base64,${image}`;
                     const nextJob = await APIService.createCaptionJob({
                         nodeId: String(assistant.node.id),
-                        imageKey: currentInfo.imageKey,
+                        imageKey: imageInfo.imageKey,
                         image,
-                        workflowId: currentInfo.workflowId,
+                        workflowId: imageInfo.workflowId,
                     });
-                    this._openCaptionJob(assistant, nextJob, currentInfo);
+                    this._openCaptionJob(assistant, nextJob, imageInfo);
                 } catch (error) {
-                    logger.error(`重新生成圖生文失敗: ${error.message}`);
+                    logger.error(`重新生成失敗: ${error.message}`);
                     app.extensionManager.toast.add({
                         severity: "error",
                         summary: "重新生成失敗",
@@ -747,19 +870,21 @@ class ImageCaption {
      */
     addFunctionButtons(assistant) {
         if (!assistant?.element) return;
+        const isVideo = this._isVideoNode(assistant.node);
         const button = this.addButtonWithIcon(assistant, {
-            id: 'image_to_text',
-            title: '圖生文字',
+            id: isVideo ? 'video_to_text' : 'image_to_text',
+            title: isVideo ? '影生文字' : '圖生文字',
             icon: 'icon-caption-en',
             onClick: async (e, assistant) => {
                 e.preventDefault();
                 e.stopPropagation();
-                await this.handleImageToText(assistant);
+                if (isVideo) await this.handleVideoToText(assistant);
+                else await this.handleImageToText(assistant);
             },
-            contextMenu: async () => this._getCaptionServiceMenu(),
+            contextMenu: async (assistant) => this._getCaptionServiceMenu(assistant),
         });
         if (button) {
-            assistant.container.addButton(button, 'image_to_text');
+            assistant.container.addButton(button, isVideo ? 'video_to_text' : 'image_to_text');
         }
     }
 

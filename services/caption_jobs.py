@@ -37,6 +37,26 @@ Rules:
 """
 
 
+VIDEO_UNIVERSAL_PROMPT = """You are an expert video analyst and prompt engineer.
+You will receive frames sampled from one video in chronological order.
+Use exactly these sections, in this order, and keep every section:
+subject_definitions:
+summary:
+retention_analysis:
+detailed_description:
+overall_soundscape:
+non_diegetic_music:
+constraints:
+
+Rules:
+- Output English only.
+- No Markdown, no code fence, no explanation, no preamble.
+- Describe the visual sequence, subject, action, environment, camera, lighting, style, quality, and negative constraints.
+- Preserve the order of the provided frames and use the given timestamps.
+- Use None for overall_soundscape and non_diegetic_music because no audio is provided.
+- Do not invent dialogue, music, sounds, people, or events that are not visible.
+"""
+
 def clean_caption(text):
     value = str(text or "").strip()
     if value.startswith("```"):
@@ -113,7 +133,7 @@ class CaptionJobStore:
                 break
             self._jobs.pop(job_id, None)
 
-    def create(self, node_id, image_key, workflow_id=""):
+    def create(self, node_id, image_key, workflow_id="", kind="image", video=None, selection_mode="auto", segments=None, fps=None):
         existing = self.active_for(node_id, image_key)
         if existing:
             return existing
@@ -123,6 +143,11 @@ class CaptionJobStore:
             "node_id": str(node_id),
             "image_key": str(image_key),
             "workflow_id": str(workflow_id or ""),
+            "kind": str(kind or "image"),
+            "video": dict(video) if isinstance(video, dict) else None,
+            "selection_mode": str(selection_mode or "auto"),
+            "segments": list(segments) if isinstance(segments, list) else None,
+            "fps": float(fps) if fps else None,
             "status": "queued",
             "english": "",
             "chinese": "",
@@ -187,24 +212,70 @@ class CaptionJobStore:
         return dict(job)
 
 
+def _resolve_video_path(video):
+    if not isinstance(video, dict):
+        raise ValueError("缺少影片來源")
+    filename = str(video.get("filename") or "").strip()
+    subfolder = str(video.get("subfolder") or "").strip()
+    type_ = str(video.get("type") or "input").strip() or "input"
+    if not filename:
+        raise ValueError("缺少影片檔名")
+    if os.path.exists(filename):
+        return filename
+
+    import folder_paths
+    candidates = []
+    base_dirs = {
+        "input": folder_paths.get_input_directory,
+        "output": folder_paths.get_output_directory,
+        "temp": folder_paths.get_temp_directory,
+    }
+    base_getter = base_dirs.get(type_, folder_paths.get_input_directory)
+    try:
+        base = base_getter()
+        candidates.append(os.path.join(base, subfolder, filename) if subfolder else os.path.join(base, filename))
+    except Exception:
+        pass
+    try:
+        annotated = folder_paths.get_annotated_filepath(filename)
+        if annotated:
+            candidates.append(annotated)
+    except Exception:
+        pass
+    for path in candidates:
+        if path and os.path.exists(path):
+            return path
+    raise ValueError("找不到影片檔案")
+
+
 class CaptionJobManager:
     def __init__(self, store):
         self.store = store
         self.tasks = {}
         self.lock = asyncio.Lock()
 
-    async def create(self, node_id, image_key, image, workflow_id=""):
+    async def create(self, node_id, image_key, image=None, workflow_id="", kind="image", video=None, selection_mode="auto", segments=None, fps=None):
         async with self.lock:
             existing = self.store.active_for(node_id, image_key)
             if existing:
                 return existing
-            job = self.store.create(node_id, image_key, workflow_id)
-        task = asyncio.create_task(self._run(job["job_id"], image))
+            job = self.store.create(
+                node_id, image_key, workflow_id, kind=kind, video=video,
+                selection_mode=selection_mode, segments=segments, fps=fps,
+            )
+        task = asyncio.create_task(
+            self._run(job["job_id"], image, kind, video, selection_mode, segments, fps)
+        )
         self.tasks[job["job_id"]] = task
         task.add_done_callback(lambda _task, job_id=job["job_id"]: self.tasks.pop(job_id, None))
         return job
 
-    async def _run(self, job_id, image):
+    async def _run(self, job_id, image=None, kind="image", video=None, selection_mode="auto", segments=None, fps=None):
+        if kind == "video":
+            return await self._run_video(job_id, video, selection_mode, segments, fps)
+        return await self._run_image(job_id, image)
+
+    async def _run_image(self, job_id, image):
         self.store.update(job_id, status="running", error="")
         try:
             from ..utils.common import TASK_IMAGE_CAPTION, TASK_TRANSLATE, SOURCE_FRONTEND
@@ -243,6 +314,95 @@ class CaptionJobManager:
                 return
 
             self.store.update(job_id, status="done", english=english, chinese=chinese, error="")
+        except asyncio.CancelledError:
+            current = self.store.get(job_id)
+            if current and current.get("status") != "cancelled":
+                self.store.update(job_id, status="cancelled", error="已取消")
+        except Exception as exc:
+            current = self.store.get(job_id)
+            if current and current.get("status") == "cancelled":
+                return
+            self.store.update(job_id, status="error", error=str(exc)[:500])
+
+    async def _run_video(self, job_id, video, selection_mode="auto", segments=None, fps=None):
+        self.store.update(job_id, status="running", error="")
+        try:
+            from ..utils.common import (
+                TASK_VIDEO_CAPTION, TASK_TRANSLATE, SOURCE_FRONTEND, get_model_max_images
+            )
+            from ..utils.video import prepare_video_caption_frames
+            from ..config_manager import config_manager
+            from .llm import LLMService
+            from .vlm import VisionService
+
+            path = _resolve_video_path(video)
+            vision_config = config_manager.get_vision_config()
+            model = str(vision_config.get("model") or "")
+            model_max = get_model_max_images(model)
+            prepared = await asyncio.to_thread(
+                prepare_video_caption_frames,
+                path,
+                model_max=model_max,
+                hard_max=24,
+                scene_threshold=0.3,
+                segments=segments if selection_mode == "manual" else None,
+                fps=fps,
+            )
+            if not prepared or not prepared.get("success"):
+                raise RuntimeError((prepared or {}).get("error") or "影片抽幀失敗")
+            frame_items = prepared.get("frames") or []
+            if not frame_items:
+                raise RuntimeError("影片沒有可用幀")
+
+            frame_lines = [
+                f"Frame {index + 1}: {item['time']:.3f}s"
+                for index, item in enumerate(frame_items)
+            ]
+            prompt = (
+                VIDEO_UNIVERSAL_PROMPT
+                + "\nFrames are provided in chronological order:\n"
+                + "\n".join(frame_lines)
+            )
+            result = await VisionService.analyze_images(
+                images_data=[item["image"] for item in frame_items],
+                request_id=f"cap_{job_id}",
+                prompt_content=prompt,
+                task_type=TASK_VIDEO_CAPTION,
+                source=SOURCE_FRONTEND,
+            )
+            if not result or not result.get("success"):
+                raise RuntimeError((result or {}).get("error") or "影片分析失敗")
+            english = clean_caption((result.get("data") or {}).get("description") or "")
+            if not english:
+                raise RuntimeError("影片分析沒有產生內容")
+
+            translated = await LLMService.translate(
+                text=english,
+                from_lang="en",
+                to_lang="zh-tw",
+                request_id=f"cap_{job_id}_tr",
+                task_type=TASK_TRANSLATE,
+                source=SOURCE_FRONTEND,
+                system_prompt_override=CAPTION_TRANSLATE_PROMPT,
+            )
+            if not translated or not translated.get("success"):
+                raise RuntimeError((translated or {}).get("error") or "中文翻譯失敗")
+            chinese = clean_caption((translated.get("data") or {}).get("translated") or "")
+            if not chinese:
+                raise RuntimeError("中文翻譯沒有產生內容")
+            current = self.store.get(job_id)
+            if current and current.get("status") == "cancelled":
+                return
+
+            self.store.update(
+                job_id,
+                status="done",
+                english=english,
+                chinese=chinese,
+                error="",
+                frame_times=[item["time"] for item in frame_items],
+                frame_count=len(frame_items),
+            )
         except asyncio.CancelledError:
             current = self.store.get(job_id)
             if current and current.get("status") != "cancelled":

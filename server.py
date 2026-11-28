@@ -1173,13 +1173,33 @@ async def caption_job_create(request):
     image_key = str(data.get("image_key") or "").strip()
     image = data.get("image")
     workflow_id = str(data.get("workflow_id") or "").strip()
+    kind = str(data.get("kind") or "image").strip() or "image"
+    video = data.get("video") if isinstance(data.get("video"), dict) else None
+    selection_mode = str(data.get("selection_mode") or "auto").strip() or "auto"
+    segments = data.get("segments") if isinstance(data.get("segments"), list) else None
+    fps = data.get("fps")
+    if selection_mode == "manual":
+        from .utils.video_sampling import validate_segments
+        try:
+            segments = validate_segments(segments or [])
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        if not segments:
+            return web.json_response({"error": "manual selection requires segments"}, status=400)
     if not node_id or not image_key:
         return web.json_response({"error": "node_id and image_key are required"}, status=400)
-    if not isinstance(image, str) or not image:
+    if kind == "video":
+        if not video or not str(video.get("filename") or "").strip():
+            return web.json_response({"error": "video filename is required"}, status=400)
+    elif not isinstance(image, str) or not image:
         return web.json_response({"error": "image is required"}, status=400)
 
     try:
-        job = await get_caption_job_manager().create(node_id, image_key, image, workflow_id)
+        job = await get_caption_job_manager().create(
+            node_id, image_key, image, workflow_id,
+            kind=kind, video=video, selection_mode=selection_mode,
+            segments=segments, fps=fps,
+        )
         return web.json_response({"job": job})
     except Exception as exc:
         return web.json_response({"error": str(exc)}, status=500)

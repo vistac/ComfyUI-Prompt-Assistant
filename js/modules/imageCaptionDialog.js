@@ -244,6 +244,7 @@ function createDialog() {
     let columns = null;
     let englishContent = null;
     let chineseContent = null;
+    let titleElement = null;
     let handlers = {};
 
     const hide = () => {
@@ -395,6 +396,7 @@ function createDialog() {
     overlay = modal.previousElementSibling?.classList.contains("settings-modal-overlay")
         ? modal.previousElementSibling
         : null;
+    titleElement = modal.querySelector(".p-dialog-title");
     const headerClose = modal.querySelector(".p-dialog-header-close");
     if (headerClose) {
         headerClose.onclick = (event) => {
@@ -412,6 +414,9 @@ function createDialog() {
         setHandlers: (nextHandlers) => {
             handlers = nextHandlers || {};
         },
+        setTitle: (title) => {
+            if (titleElement) titleElement.textContent = title || "圖生文";
+        },
         getJobId: () => currentJob?.job_id || null,
         dispose: () => {
             if (!modal) return;
@@ -422,10 +427,11 @@ function createDialog() {
     };
 }
 
-export function showImageCaptionDialog({ job, onCancel, onRegenerate } = {}) {
+export function showImageCaptionDialog({ job, onCancel, onRegenerate, title = "圖生文" } = {}) {
     if (!dialogInstance) dialogInstance = createDialog();
     if (!dialogInstance) return null;
     dialogInstance.setHandlers({ onCancel, onRegenerate });
+    dialogInstance.setTitle(title);
     dialogInstance.render(job);
     dialogInstance.show();
     return dialogInstance;
