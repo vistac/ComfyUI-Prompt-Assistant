@@ -767,9 +767,9 @@
     background-color: var(--p-panel-border-color);
 }
 /* ==========================================================================
-   Image assistant floating white frame
+   Floating assistant white frame
    ========================================================================== */
-.assistant-container-common.image-assistant-container {
+.assistant-container-common {
     padding: 0;
     background: transparent;
     border: 0;
@@ -777,11 +777,15 @@
     backdrop-filter: none;
 }
 
-.assistant-container-common.image-assistant-container .assistant-indicator.indicator-init {
+.assistant-container-common .assistant-content {
+    gap: 2px;
+}
+
+.assistant-container-common .assistant-indicator.indicator-init {
     animation: none;
 }
 
-.assistant-container-common.image-assistant-container.collapsed .assistant-indicator {
+.assistant-container-common.collapsed .assistant-indicator {
     width: 27px;
     height: 27px;
     top: 50% !important;
@@ -802,7 +806,8 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
-.assistant-container-common.image-assistant-container .image-assistant-button {
+.assistant-container-common .prompt-assistant-button,
+.assistant-container-common .image-assistant-button {
     width: 27px;
     height: 27px;
     margin: 0;
@@ -812,20 +817,31 @@
     border: 1.5px solid #000;
     border-radius: 6px;
     color: #000;
-    opacity: 1 !important;
 }
 
-.assistant-container-common.image-assistant-container .image-assistant-button .svg-icon {
+.assistant-container-common .prompt-assistant-button .svg-icon,
+.assistant-container-common .image-assistant-button .svg-icon {
     width: 20px;
     height: 20px;
 }
 
-.assistant-container-common.image-assistant-container .image-assistant-button:hover {
+.assistant-container-common .prompt-assistant-button:hover,
+.assistant-container-common .image-assistant-button:hover {
     background-color: #f4f4f5;
     transform: none;
     box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
 }
 
-.assistant-container-common.image-assistant-container .image-assistant-button:active {
+.assistant-container-common .prompt-assistant-button:active,
+.assistant-container-common .image-assistant-button:active {
     transform: scale(0.95);
+}
+
+.assistant-container-common .prompt-assistant-divider,
+.assistant-container-common .image-assistant-divider {
+    width: 1px;
+    height: 10px;
+    margin: 0;
+    background-color: #000;
+    opacity: 0.5;
 }

@@ -222,41 +222,14 @@ export class AssistantContainer {
         const totalCount = buttons.length;
         if (totalCount === 0) return;
 
-        // 統計功能組
-        const hasHistoryGroup = buttons.some(el => el.dataset.id === 'history' || el.dataset.id === 'undo' || el.dataset.id === 'redo');
-        const hasDivider = buttons.some(el => el.classList.contains('prompt-assistant-divider') || el.classList.contains('image-assistant-divider'));
-
-        // 計算非歷史且非分隔線的有效功能按鈕數量
-        const otherFeaturesCount = buttons.filter(el =>
-            !['history', 'undo', 'redo'].includes(el.dataset.id) &&
-            !el.classList.contains('prompt-assistant-divider') &&
-            !el.classList.contains('image-assistant-divider')
-        ).length;
-
-        // --- 2. 基於預設常量的尺寸對映 ---
-        let finalDimension = 28; // 預設單個按鈕寬度 (或摺疊尺寸)
-
-        // 邏輯規則匹配 (根據使用者提供的精確測量值)
-        if (hasHistoryGroup && otherFeaturesCount === 3) {
-            finalDimension = 143; // 所有功能全開 (歷史3 + 分隔線1 + 其它3)
-        } else if (hasHistoryGroup && otherFeaturesCount === 2) {
-            finalDimension = 121; // 歷史 + 兩個其它
-        } else if (hasHistoryGroup && otherFeaturesCount === 1) {
-            finalDimension = 99;  // 歷史 + 一個其它
-        } else if (hasHistoryGroup && otherFeaturesCount === 0) {
-            finalDimension = 77;  // 只有歷史功能
-        } else if (!hasHistoryGroup && otherFeaturesCount === 3) {
-            finalDimension = 72;  // 關閉歷史的三個功能
-        } else if (!hasHistoryGroup && otherFeaturesCount === 2) {
-            finalDimension = 50;  // 只有兩個按鈕
-        } else if (!hasHistoryGroup && otherFeaturesCount === 1) {
-            finalDimension = 28;  // 只有一個按鈕
-        } else {
-            // 兜底動態計算邏輯: 基礎28 + (額外按鈕 * 22) + (如果有分隔線 ? 5 : 0)
-            const extraCount = totalCount - 1;
-            finalDimension = 28 + (extraCount * 22);
-            if (hasDivider) finalDimension += 5;
-        }
+        // 依實際按鈕寬度計算，避免固定常數與白框尺寸不同步
+        const gap = 2;
+        const total = buttons.reduce((sum, el) => {
+            const isDivider = el.classList.contains('prompt-assistant-divider')
+                || el.classList.contains('image-assistant-divider');
+            return sum + (isDivider ? 1 : (el.offsetWidth || 27));
+        }, 0) + Math.max(0, totalCount - 1) * gap;
+        const finalDimension = Math.max(28, Math.ceil(total));
 
         // --- 3. 應用尺寸 ---
         const isVertical = this.anchorPosition.endsWith('-v');
