@@ -251,7 +251,7 @@ function injectStyle() {
     document.head.appendChild(style);
 }
 
-function sectionsOf(text) {
+export function sectionsOf(text) {
     const lines = text.split("\n");
     const sections = [];
     let offset = 0;
@@ -298,6 +298,23 @@ function findMatchingSection(text, current) {
     return sections.find((section) => section.name === current.name)
         || sections[current.index]
         || null;
+}
+
+export function syncTextareaSections(source, target) {
+    source.addEventListener("click", () => {
+        if (!source.value || !target.value) return;
+        const current = sectionAt(source.value, source.selectionStart);
+        if (!current) return;
+        const targetSection = findMatchingSection(target.value, current);
+        if (!targetSection) return;
+        target.focus();
+        target.setSelectionRange(targetSection.start, targetSection.end);
+        const lineHeight = parseFloat(getComputedStyle(target).lineHeight) || 22;
+        target.scrollTop = Math.max(
+            0,
+            targetSection.startLine * lineHeight - target.clientHeight / 3,
+        );
+    });
 }
 
 export function showPromptTranslationDialog({ original, translated = "", targetLabel = "", getCurrentTargetValue = null, onApply, onRequestStart }) {
@@ -404,23 +421,6 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             field.appendChild(sendButton);
         }
         return { field, label, textarea, sendButton };
-    };
-
-    const syncSections = (source, target) => {
-        source.addEventListener("click", () => {
-            if (!source.value || !target.value) return;
-            const current = sectionAt(source.value, source.selectionStart);
-            if (!current) return;
-            const targetSection = findMatchingSection(target.value, current);
-            if (!targetSection) return;
-            target.focus();
-            target.setSelectionRange(targetSection.start, targetSection.end);
-            const lineHeight = parseFloat(getComputedStyle(target).lineHeight) || 22;
-            target.scrollTop = Math.max(
-                0,
-                targetSection.startLine * lineHeight - target.clientHeight / 3,
-            );
-        });
     };
 
     const startChat = async (instruction = "", { autoSync = false } = {}) => {
@@ -652,8 +652,8 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             activeBusyListeners.add(applyBusyUi);
             applyBusyUi(globalQueryCount > 0);
 
-            syncSections(originalField.textarea, translatedField.textarea);
-            syncSections(translatedField.textarea, originalField.textarea);
+            syncTextareaSections(originalField.textarea, translatedField.textarea);
+            syncTextareaSections(translatedField.textarea, originalField.textarea);
 
             let dragStartY = 0;
             let startPromptsHeight = 0;

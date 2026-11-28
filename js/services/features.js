@@ -184,12 +184,9 @@ export const FEATURES = {
         if (ImageCaption) {
             ImageCaption.instances.forEach((assistant) => {
                 if (assistant.buttons) {
-                    // 影像反推按鈕
-                    if (assistant.buttons['caption_zh']) {
-                        assistant.buttons['caption_zh'].style.display = this.imageCaption ? 'block' : 'none';
-                    }
-                    if (assistant.buttons['caption_en']) {
-                        assistant.buttons['caption_en'].style.display = this.imageCaption ? 'block' : 'none';
+                    // 圖生文按鈕
+                    if (assistant.buttons['image_to_text']) {
+                        assistant.buttons['image_to_text'].style.display = this.imageCaption ? 'block' : 'none';
                     }
 
                     // 如果影像反推功能被停用，隱藏整個小助手

@@ -766,3 +766,66 @@
 .image-assistant-streaming-overlay::-webkit-scrollbar-thumb:hover {
     background-color: var(--p-panel-border-color);
 }
+/* ==========================================================================
+   Image assistant floating white frame
+   ========================================================================== */
+.assistant-container-common.image-assistant-container {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+
+.assistant-container-common.image-assistant-container .assistant-indicator.indicator-init {
+    animation: none;
+}
+
+.assistant-container-common.image-assistant-container.collapsed .assistant-indicator {
+    width: 27px;
+    height: 27px;
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    padding: 2px;
+    overflow: hidden;
+    background: #fff;
+    border: 1.5px solid #000;
+    border-radius: 6px;
+    color: #000;
+    opacity: 1 !important;
+    filter: none;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.assistant-container-common.image-assistant-container .image-assistant-button {
+    width: 27px;
+    height: 27px;
+    margin: 0;
+    padding: 2px;
+    box-sizing: border-box;
+    background-color: #fff;
+    border: 1.5px solid #000;
+    border-radius: 6px;
+    color: #000;
+    opacity: 1 !important;
+}
+
+.assistant-container-common.image-assistant-container .image-assistant-button .svg-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.assistant-container-common.image-assistant-container .image-assistant-button:hover {
+    background-color: #f4f4f5;
+    transform: none;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.assistant-container-common.image-assistant-container .image-assistant-button:active {
+    transform: scale(0.95);
+}

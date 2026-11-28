@@ -22,6 +22,7 @@ import { AssistantContainer, ANCHOR_POSITION } from "./AssistantContainer.js";
 import { PopupManager } from "../utils/popupManager.js";
 import { MarkdownNoteTranslate } from "../utils/markdownNoteTranslate.js";
 import { showPromptTranslationDialog, beginGlobalQuery, endGlobalQuery } from "./translationDialog.js";
+import { savePromptToLibrary } from "../services/promptLibrary.js";
 import { detectMode, extractionPrompt, translationSystemPrompt } from "./promptChatPrompt.js";
 import { createSettingsDialog, closeModalWithAnimation } from "./uiComponents.js";
 
@@ -2132,43 +2133,9 @@ class PromptAssistant {
                     button.disabled = true;
                     const savingDialog = showLibrarySavingDialog();
                     try {
-                        let llmConfig = {};
-                        try {
-                            const response = await fetch(APIService.getApiUrl('/config/llm'));
-                            if (response.ok) llmConfig = await response.json();
-                        } catch {
-                            llmConfig = {};
-                        }
-                        const provider = llmConfig.provider === 'ollama' ? 'ollama' : 'openai';
                         const mode = detectMode();
                         const type = mode.startsWith('h3_') ? 'video' : 'image';
-                        const response = await fetch('/prompt-chat/library', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                type,
-                                title: '',
-                                english_prompt: prompt,
-                                tags: [],
-                                vector: true,
-                                workflow_id: '',
-                                workflow_hash_input: '',
-                                workflow_json: '',
-                                asset: null,
-                                llm: {
-                                    provider,
-                                    base_url: llmConfig.base_url || '',
-                                    api_key: llmConfig.api_key || '',
-                                    model: llmConfig.model || '',
-                                },
-                                embedding_base_url: provider === 'ollama' ? (llmConfig.base_url || '') : '',
-                                embedding_model: 'bge-m3:latest',
-                            }),
-                        });
-                        const data = await response.json().catch(() => ({}));
-                        if (!response.ok || data.error) {
-                            throw new Error(data.error || `HTTP ${response.status}`);
-                        }
+                        await savePromptToLibrary({ prompt, type });
                         UIToolkit.showStatusTip(button, 'success', '已加入 Prompt Library');
                     } catch (error) {
                         logger.error(`加入 Prompt Library 失敗: ${error.message}`);

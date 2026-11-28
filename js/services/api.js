@@ -1013,6 +1013,54 @@ class APIService {
             }
         });
     }
+
+    static async createCaptionJob({ nodeId, imageKey, image, workflowId = "" }) {
+        const response = await fetch(this.getApiUrl('/caption/jobs'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                node_id: nodeId,
+                image_key: imageKey,
+                workflow_id: workflowId,
+                image,
+            }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        return data.job;
+    }
+
+    static async getCaptionJob(jobId) {
+        const response = await fetch(this.getApiUrl(`/caption/jobs/${encodeURIComponent(jobId)}`));
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        return data.job;
+    }
+
+    static async getLatestCaptionJob(nodeId, imageKey) {
+        const params = new URLSearchParams({ node_id: nodeId, image_key: imageKey });
+        const response = await fetch(this.getApiUrl(`/caption/jobs/latest?${params}`));
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        return data.job;
+    }
+
+    static async cancelCaptionJob(jobId) {
+        const response = await fetch(this.getApiUrl(`/caption/jobs/${encodeURIComponent(jobId)}/cancel`), {
+            method: 'POST',
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        return data.job;
+    }
 }
 
 export { APIService }; 

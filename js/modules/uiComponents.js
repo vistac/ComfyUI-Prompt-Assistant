@@ -57,6 +57,7 @@ export function createSettingsDialog(options) {
             isDangerButton = false,  // 是否為危險按鈕
             dialogClassName = null,
             disableBackdropAndCloseOnClickOutside = false,
+            onBackdropClick = null,
             hideFooter = false,  // 是否隱藏底部按鈕
         } = options;
 
@@ -168,7 +169,8 @@ export function createSettingsDialog(options) {
             // 點選遮罩層關閉彈窗
             overlay.addEventListener('click', (e) => {
                 if (e.target === overlay) {
-                    handleCloseModal(false);
+                    if (onBackdropClick) onBackdropClick();
+                    else handleCloseModal(false);
                 }
             });
         }

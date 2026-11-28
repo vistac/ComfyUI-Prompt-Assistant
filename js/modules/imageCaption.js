@@ -9,12 +9,11 @@ import { ResourceManager } from "../utils/resourceManager.js";
 import { UIToolkit } from "../utils/UIToolkit.js";
 import { EventManager } from "../utils/eventManager.js";
 import { APIService } from '../services/api.js';
-import { HistoryCacheService } from '../services/cache.js';
 import { buttonMenu } from "../services/btnMenu.js";
-import { rulesConfigManager } from "./rulesConfigManager.js";
 import { nodeMountService, RENDER_MODE } from "../services/NodeMountService.js";
 import { AssistantContainer, ANCHOR_POSITION } from "./AssistantContainer.js";
 import { PopupManager } from "../utils/popupManager.js";
+import { showImageCaptionDialog } from "./imageCaptionDialog.js";
 
 
 
@@ -536,1024 +535,231 @@ class ImageCaption {
         }
     }
 
+    _hashString(value) {
+        let hash = 2166136261;
+        const text = String(value || "");
+        for (let i = 0; i < text.length; i++) {
+            hash ^= text.charCodeAt(i);
+            hash = Math.imul(hash, 16777619);
+        }
+        return (hash >>> 0).toString(36);
+    }
+
+    _resolveNodeImage(node) {
+        let image = null;
+        let source = "";
+        let filename = "";
+        if (nodeMountService.isVueNodesMode()) {
+            const nodeContainer = document.querySelector(`[data-node-id="${node.id}"]`);
+            const imgElement = nodeContainer?.querySelector("img");
+            if (imgElement?.src && !imgElement.src.includes("error")) {
+                image = imgElement.src;
+                source = imgElement.src;
+            }
+        }
+        if (!image) {
+            const imageIndex = node.imageIndex || 0;
+            image = node.imgs?.[imageIndex];
+            if (!image) throw new Error("未找到有效的影像");
+            source = image.src || image.currentSrc || String(image);
+            filename = image.filename || image.name || "";
+        }
+        const imageIndex = node.imageIndex || 0;
+        const imageKey = `${node.id}:${imageIndex}:${filename || this._hashString(source)}`;
+        const workflowId = String(app.graph?.id || app.graph?.extra?.workflow_id || "");
+        return { image, imageKey, workflowId };
+    }
+
+    async _getCaptionServiceMenu() {
+        let services = [];
+        let currentVLMService = null;
+        let currentVLMModel = null;
+        try {
+            const servicesResp = await fetch(APIService.getApiUrl('/services'));
+            if (servicesResp.ok) {
+                const servicesData = await servicesResp.json();
+                if (servicesData.success) services = servicesData.services || [];
+            }
+            const vlmResp = await fetch(APIService.getApiUrl('/config/vision'));
+            if (vlmResp.ok) {
+                const vlmConfig = await vlmResp.json();
+                currentVLMService = vlmConfig.provider || null;
+                currentVLMModel = vlmConfig.model || null;
+            }
+        } catch (error) {
+            logger.error(`取得圖生文服務設定失敗: ${error.message}`);
+        }
+
+        const serviceMenuItems = services
+            .filter(service => service.vlm_models && service.vlm_models.length > 0)
+            .map(service => {
+                const isCurrentService = currentVLMService === service.id;
+                const modelChildren = (service.vlm_models || []).map(model => {
+                    const isCurrentModel = isCurrentService && currentVLMModel === model.name;
+                    return {
+                        label: model.display_name || model.name,
+                        icon: `<span class="pi ${isCurrentModel ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
+                        onClick: async (context) => {
+                            try {
+                                const res = await fetch(APIService.getApiUrl('/services/current'), {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ service_type: 'vlm', service_id: service.id, model_name: model.name })
+                                });
+                                if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
+                                UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name} - ${model.display_name || model.name}`);
+                            } catch (err) {
+                                UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
+                            }
+                        }
+                    };
+                });
+                return {
+                    label: service.name || service.id,
+                    icon: `<span class="pi ${isCurrentService ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
+                    onClick: async (context) => {
+                        try {
+                            const res = await fetch(APIService.getApiUrl('/services/current'), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ service_type: 'vlm', service_id: service.id })
+                            });
+                            if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
+                            UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name}`);
+                        } catch (err) {
+                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
+                        }
+                    },
+                    children: modelChildren.length > 0 ? modelChildren : undefined
+                };
+            });
+
+        if (serviceMenuItems.length === 0) {
+            serviceMenuItems.push({ label: "沒有可用的 VLM 服務", disabled: true });
+        }
+        return [{
+            label: "選擇服務",
+            icon: '<span class="pi pi-sparkles"></span>',
+            submenuAlign: 'bottom',
+            children: serviceMenuItems
+        }];
+    }
+
+    async handleImageToText(assistant) {
+        let info;
+        try {
+            info = this._resolveNodeImage(assistant.node);
+            let job = await APIService.getLatestCaptionJob(assistant.node.id, info.imageKey);
+            if (!job) {
+                let image = await APIService.imageToBase64(info.image);
+                if (!image) throw new Error("影像轉換失敗");
+                if (typeof image !== 'string') throw new Error(`影像資料型別錯誤: ${typeof image}`);
+                if (!image.startsWith('data:image')) image = `data:image/jpeg;base64,${image}`;
+                job = await APIService.createCaptionJob({
+                    nodeId: String(assistant.node.id),
+                    imageKey: info.imageKey,
+                    image,
+                    workflowId: info.workflowId,
+                });
+            }
+            this._openCaptionJob(assistant, job, info);
+        } catch (error) {
+            logger.error(`圖生文失敗: ${error.message}`);
+            app.extensionManager.toast.add({
+                severity: "error",
+                summary: "圖生文失敗",
+                detail: error.message,
+                life: 4000
+            });
+        }
+    }
+
+    _openCaptionJob(assistant, job, info) {
+        assistant.captionImageInfo = info;
+        const dialog = showImageCaptionDialog({
+            job,
+            onCancel: async (current) => {
+                assistant.captionPollToken = (assistant.captionPollToken || 0) + 1;
+                try {
+                    const updated = await APIService.cancelCaptionJob(current.job_id);
+                    dialog?.render(updated);
+                } catch (error) {
+                    logger.error(`取消圖生文失敗: ${error.message}`);
+                    app.extensionManager.toast.add({
+                        severity: "error",
+                        summary: "取消失敗",
+                        detail: error.message,
+                        life: 4000
+                    });
+                }
+            },
+            onRegenerate: async () => {
+                try {
+                    const currentInfo = assistant.captionImageInfo || this._resolveNodeImage(assistant.node);
+                    let image = await APIService.imageToBase64(currentInfo.image);
+                    if (!image) throw new Error("影像轉換失敗");
+                    if (typeof image !== 'string') throw new Error(`影像資料型別錯誤: ${typeof image}`);
+                    if (!image.startsWith('data:image')) image = `data:image/jpeg;base64,${image}`;
+                    const nextJob = await APIService.createCaptionJob({
+                        nodeId: String(assistant.node.id),
+                        imageKey: currentInfo.imageKey,
+                        image,
+                        workflowId: currentInfo.workflowId,
+                    });
+                    this._openCaptionJob(assistant, nextJob, currentInfo);
+                } catch (error) {
+                    logger.error(`重新生成圖生文失敗: ${error.message}`);
+                    app.extensionManager.toast.add({
+                        severity: "error",
+                        summary: "重新生成失敗",
+                        detail: error.message,
+                        life: 4000
+                    });
+                }
+            },
+        });
+        assistant.captionDialog = dialog;
+        this._pollCaptionJob(assistant, dialog, job.job_id);
+    }
+
+    async _pollCaptionJob(assistant, dialog, jobId) {
+        const token = (assistant.captionPollToken || 0) + 1;
+        assistant.captionPollToken = token;
+        const tick = async () => {
+            if (assistant.captionPollToken !== token || !dialog?.isVisible()) return;
+            try {
+                const job = await APIService.getCaptionJob(jobId);
+                if (assistant.captionPollToken !== token) return;
+                dialog.render(job);
+                if (!['done', 'error', 'cancelled'].includes(job.status)) {
+                    setTimeout(tick, 1000);
+                }
+            } catch (error) {
+                logger.warn(`查詢圖生文狀態失敗: ${error.message}`);
+                setTimeout(tick, 1500);
+            }
+        };
+        setTimeout(tick, 500);
+    }
+
     /**
      * 新增功能按鈕
      */
     addFunctionButtons(assistant) {
         if (!assistant?.element) return;
-
-        // 建立反推按鈕（中文）
-        const buttonZh = this.addButtonWithIcon(assistant, {
-            id: 'caption_zh',
-            title: '反推提示詞（中文）',
-            icon: 'icon-caption-zh',
-            onClick: async (e, assistant) => {
-                e.preventDefault();
-                e.stopPropagation();
-                await this.handleImageAnalysis(assistant, 'zh');
-            },
-            // 新增中文反推按鈕的右鍵選單
-            contextMenu: async (assistant) => {
-                // 取得服務列表和目前啟用狀態
-                let services = [];
-                let currentVLMService = null;
-                let currentVLMModel = null;
-
-                // 取得中文反推規則
-                let activePromptId = null;
-                let visionPrompts = [];
-
-                try {
-                    // 取得服務列表
-                    const servicesResp = await fetch(APIService.getApiUrl('/services'));
-                    if (servicesResp.ok) {
-                        const servicesData = await servicesResp.json();
-                        if (servicesData.success) {
-                            services = servicesData.services || [];
-                        }
-                    }
-
-                    // 取得目前啟用的VLM服務和模型
-                    const vlmResp = await fetch(APIService.getApiUrl('/config/vision'));
-                    if (vlmResp.ok) {
-                        const vlmConfig = await vlmResp.json();
-                        currentVLMService = vlmConfig.provider || null;
-                        currentVLMModel = vlmConfig.model || null;
-                    }
-
-                    // 取得中文反推規則
-                    const response = await fetch(APIService.getApiUrl('/config/system_prompts'));
-                    if (response.ok) {
-                        const data = await response.json();
-                        activePromptId = data.active_prompts?.vision_zh || null;
-
-                        if (data.vision_prompts) {
-                            const originalOrder = Object.keys(data.vision_prompts);
-                            originalOrder.forEach(key => {
-                                if (key.startsWith('vision_zh')) {
-                                    const prompt = data.vision_prompts[key];
-                                    const showIn = prompt.showIn || ['frontend', 'node'];
-
-                                    // 僅當設定包含 'frontend' 時才在前端選單顯示
-                                    if (showIn.includes('frontend')) {
-                                        visionPrompts.push({
-                                            id: key,
-                                            name: prompt.name || key,
-                                            category: prompt.category || '',
-                                            showIn: showIn,
-                                            isActive: key === activePromptId
-                                        });
-                                    }
-                                }
-                            });
-                            visionPrompts.sort((a, b) =>
-                                originalOrder.indexOf(a.id) - originalOrder.indexOf(b.id)
-                            );
-                        }
-                    }
-                } catch (error) {
-                    logger.error(() => `取得中文反推設定失敗: ${error.message}`);
-                }
-
-                // 建立服務選單項(只顯示有VLM模型的服務)
-                const serviceMenuItems = services
-                    .filter(service => service.vlm_models && service.vlm_models.length > 0)
-                    .map(service => {
-                        const isCurrentService = currentVLMService === service.id;
-
-                        // 建立模型子選單
-                        const modelChildren = (service.vlm_models || []).map(model => {
-                            const isCurrentModel = isCurrentService && currentVLMModel === model.name;
-                            return {
-                                label: model.display_name || model.name,
-                                icon: `<span class="pi ${isCurrentModel ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                                onClick: async (context) => {
-                                    try {
-                                        const res = await fetch(APIService.getApiUrl('/services/current'), {
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ service_type: 'vlm', service_id: service.id, model_name: model.name })
-                                        });
-                                        if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
-                                        const modelLabel = model.display_name || model.name;
-                                        UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name} - ${modelLabel}`);
-                                        logger.log(`視覺服務切換 | 服務: ${service.name} | 模型: ${modelLabel}`);
-                                    } catch (err) {
-                                        logger.error(`切換視覺模型失敗: ${err.message}`);
-                                        UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
-                                    }
-                                }
-                            };
-                        });
-
-                        return {
-                            label: service.name || service.id,
-                            icon: `<span class="pi ${isCurrentService ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                            onClick: async (context) => {
-                                try {
-                                    const res = await fetch(APIService.getApiUrl('/services/current'), {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ service_type: 'vlm', service_id: service.id })
-                                    });
-                                    if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
-                                    UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name}`);
-                                    logger.log(`視覺服務切換 | 服務: ${service.name}`);
-                                } catch (err) {
-                                    logger.error(`切換視覺服務失敗: ${err.message}`);
-                                    UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
-                                }
-                            },
-                            children: modelChildren.length > 0 ? modelChildren : undefined
-                        };
-                    });
-
-                // ---建立規則選單項（支援分類分組）---
-                const ruleMenuItems = [];
-
-                // 輔助函式：建立單個規則選單項
-                const createRuleMenuItem = (prompt) => ({
-                    label: prompt.name,
-                    icon: `<span class="pi ${prompt.isActive ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                    onClick: async (context) => {
-                        try {
-                            const response = await fetch(APIService.getApiUrl('/config/active_prompt'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ type: 'vision_zh', prompt_id: prompt.id })
-                            });
-                            if (response.ok) {
-                                UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${prompt.name}`);
-                            } else {
-                                throw new Error(`伺服器返回錯誤: ${response.status}`);
-                            }
-                        } catch (error) {
-                            logger.error(`切換中文反推提示詞失敗: ${error.message}`);
-                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${error.message}`);
-                        }
-                    }
-                });
-
-                // 按分類分組規則
-                const uncategorizedPrompts = visionPrompts.filter(p => !p.category);
-                const categorizedPrompts = visionPrompts.filter(p => p.category);
-
-                // 收集所有分類並排序
-                const categories = [...new Set(categorizedPrompts.map(p => p.category))].sort();
-
-                // 新增無分類的規則（放在頂層）
-                uncategorizedPrompts.forEach(prompt => {
-                    ruleMenuItems.push(createRuleMenuItem(prompt));
-                });
-
-                // 新增分類分組（每個分類作為二級選單）
-                categories.forEach(category => {
-                    const promptsInCategory = categorizedPrompts.filter(p => p.category === category);
-                    const hasActivePrompt = promptsInCategory.some(p => p.isActive);
-
-                    ruleMenuItems.push({
-                        label: category,
-                        icon: `<span class="pi ${hasActivePrompt ? 'pi-folder-open' : 'pi-folder'}"></span>`,
-                        submenuAlign: 'center',
-                        children: promptsInCategory.map(prompt => createRuleMenuItem(prompt))
-                    });
-                });
-
-
-                // 新增規則管理選項
-                ruleMenuItems.push({ type: 'separator' });
-                ruleMenuItems.push({
-                    label: '規則管理',
-                    icon: '<span class="pi pi-pen-to-square"></span>',
-                    onClick: () => {
-                        rulesConfigManager.showRulesConfigModal();
-                    }
-                });
-
-                return [
-                    ...ruleMenuItems,
-                    // { type: 'separator' },
-                    {
-                        label: "選擇服務",
-                        icon: '<span class="pi pi-sparkles"></span>',
-                        submenuAlign: 'bottom',
-                        children: serviceMenuItems
-                    }
-                ];
-            }
-        });
-
-        // 建立反推按鈕（英文）
-        const buttonEn = this.addButtonWithIcon(assistant, {
-            id: 'caption_en',
-            title: '反推提示詞（英文）',
+        const button = this.addButtonWithIcon(assistant, {
+            id: 'image_to_text',
+            title: '圖生文字',
             icon: 'icon-caption-en',
             onClick: async (e, assistant) => {
                 e.preventDefault();
                 e.stopPropagation();
-                await this.handleImageAnalysis(assistant, 'en');
+                await this.handleImageToText(assistant);
             },
-            // 新增英文反推按鈕的右鍵選單
-            contextMenu: async (assistant) => {
-                // 取得服務列表和目前啟用狀態
-                let services = [];
-                let currentVLMService = null;
-                let currentVLMModel = null;
-
-                // 取得英文反推規則
-                let activePromptId = null;
-                let visionPrompts = [];
-
-                try {
-                    // 取得服務列表
-                    const servicesResp = await fetch(APIService.getApiUrl('/services'));
-                    if (servicesResp.ok) {
-                        const servicesData = await servicesResp.json();
-                        if (servicesData.success) {
-                            services = servicesData.services || [];
-                        }
-                    }
-
-                    // 取得目前啟用的VLM服務和模型
-                    const vlmResp = await fetch(APIService.getApiUrl('/config/vision'));
-                    if (vlmResp.ok) {
-                        const vlmConfig = await vlmResp.json();
-                        currentVLMService = vlmConfig.provider || null;
-                        currentVLMModel = vlmConfig.model || null;
-                    }
-
-                    // 取得英文反推規則
-                    const response = await fetch(APIService.getApiUrl('/config/system_prompts'));
-                    if (response.ok) {
-                        const data = await response.json();
-                        activePromptId = data.active_prompts?.vision_en || null;
-
-                        if (data.vision_prompts) {
-                            const originalOrder = Object.keys(data.vision_prompts);
-                            originalOrder.forEach(key => {
-                                if (key.startsWith('vision_en')) {
-                                    const prompt = data.vision_prompts[key];
-                                    const showIn = prompt.showIn || ['frontend', 'node'];
-
-                                    // 僅當設定包含 'frontend' 時才在前端選單顯示
-                                    if (showIn.includes('frontend')) {
-                                        visionPrompts.push({
-                                            id: key,
-                                            name: prompt.name || key,
-                                            category: prompt.category || '',
-                                            showIn: showIn,
-                                            isActive: key === activePromptId
-                                        });
-                                    }
-                                }
-                            });
-                            visionPrompts.sort((a, b) =>
-                                originalOrder.indexOf(a.id) - originalOrder.indexOf(b.id)
-                            );
-                        }
-                    }
-                } catch (error) {
-                    logger.error(`取得英文反推設定失敗: ${error.message}`);
-                }
-
-                // 建立服務選單項(只顯示有VLM模型的服務)
-                const serviceMenuItems = services
-                    .filter(service => service.vlm_models && service.vlm_models.length > 0)
-                    .map(service => {
-                        const isCurrentService = currentVLMService === service.id;
-
-                        // 建立模型子選單
-                        const modelChildren = (service.vlm_models || []).map(model => {
-                            const isCurrentModel = isCurrentService && currentVLMModel === model.name;
-                            return {
-                                label: model.display_name || model.name,
-                                icon: `<span class="pi ${isCurrentModel ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                                onClick: async (context) => {
-                                    try {
-                                        const res = await fetch(APIService.getApiUrl('/services/current'), {
-                                            method: 'POST',
-                                            headers: { 'Content-Type': 'application/json' },
-                                            body: JSON.stringify({ service_type: 'vlm', service_id: service.id, model_name: model.name })
-                                        });
-                                        if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
-                                        const modelLabel = model.display_name || model.name;
-                                        UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name} - ${modelLabel}`);
-                                        logger.log(`視覺服務切換 | 服務: ${service.name} | 模型: ${modelLabel}`);
-                                    } catch (err) {
-                                        logger.error(`切換視覺模型失敗: ${err.message}`);
-                                        UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
-                                    }
-                                }
-                            };
-                        });
-
-                        return {
-                            label: service.name || service.id,
-                            icon: `<span class="pi ${isCurrentService ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                            onClick: async (context) => {
-                                try {
-                                    const res = await fetch(APIService.getApiUrl('/services/current'), {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        body: JSON.stringify({ service_type: 'vlm', service_id: service.id })
-                                    });
-                                    if (!res.ok) throw new Error(`伺服器返回錯誤: ${res.status}`);
-                                    UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${service.name}`);
-                                    logger.log(`視覺服務切換 | 服務: ${service.name}`);
-                                } catch (err) {
-                                    logger.error(`切換視覺服務失敗: ${err.message}`);
-                                    UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${err.message}`);
-                                }
-                            },
-                            children: modelChildren.length > 0 ? modelChildren : undefined
-                        };
-                    });
-
-                // ---建立規則選單項（支援分類分組）---
-                const ruleMenuItems = [];
-
-                // 輔助函式：建立單個規則選單項
-                const createRuleMenuItem = (prompt) => ({
-                    label: prompt.name,
-                    icon: `<span class="pi ${prompt.isActive ? 'pi-check-circle active-status' : 'pi-circle-off inactive-status'}"></span>`,
-                    onClick: async (context) => {
-                        try {
-                            const response = await fetch(APIService.getApiUrl('/config/active_prompt'), {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ type: 'vision_en', prompt_id: prompt.id })
-                            });
-                            if (response.ok) {
-                                UIToolkit.showStatusTip(context.buttonElement, 'success', `已切換到: ${prompt.name}`);
-                            } else {
-                                throw new Error(`伺服器返回錯誤: ${response.status}`);
-                            }
-                        } catch (error) {
-                            logger.error(`切換英文反推提示詞失敗: ${error.message}`);
-                            UIToolkit.showStatusTip(context.buttonElement, 'error', `切換失敗: ${error.message}`);
-                        }
-                    }
-                });
-
-                // 按分類分組規則
-                const uncategorizedPrompts = visionPrompts.filter(p => !p.category);
-                const categorizedPrompts = visionPrompts.filter(p => p.category);
-
-                // 收集所有分類並排序
-                const categories = [...new Set(categorizedPrompts.map(p => p.category))].sort();
-
-                // 新增無分類的規則（放在頂層）
-                uncategorizedPrompts.forEach(prompt => {
-                    ruleMenuItems.push(createRuleMenuItem(prompt));
-                });
-
-                // 新增分類分組（每個分類作為二級選單）
-                categories.forEach(category => {
-                    const promptsInCategory = categorizedPrompts.filter(p => p.category === category);
-                    const hasActivePrompt = promptsInCategory.some(p => p.isActive);
-
-                    ruleMenuItems.push({
-                        label: category,
-                        icon: `<span class="pi ${hasActivePrompt ? 'pi-folder-open' : 'pi-folder'}"></span>`,
-                        submenuAlign: 'center',
-                        children: promptsInCategory.map(prompt => createRuleMenuItem(prompt))
-                    });
-                });
-
-
-                // 新增規則管理選項
-                ruleMenuItems.push({ type: 'separator' });
-                ruleMenuItems.push({
-                    label: '規則管理',
-                    icon: '<span class="pi pi-pen-to-square"></span>',
-                    onClick: () => {
-                        rulesConfigManager.showRulesConfigModal();
-                    }
-                });
-
-                return [
-                    ...ruleMenuItems,
-                    // { type: 'separator' },
-                    {
-                        label: "選擇服務",
-                        icon: '<span class="pi pi-sparkles"></span>',
-                        submenuAlign: 'bottom',
-                        children: serviceMenuItems
-                    }
-                ];
-            }
+            contextMenu: async () => this._getCaptionServiceMenu(),
         });
-
-        // Create buttons
-
-
-        if (buttonZh) {
-            assistant.container.addButton(buttonZh, 'caption_zh');
-        }
-        if (buttonEn) {
-            assistant.container.addButton(buttonEn, 'caption_en');
-        }
-    }
-
-    // ---流式輸出輔助方法---
-
-    /**
-     * 建立流式顯示浮層
-     /**
-     * 建立節點內嵌流式顯示容器
-     */
-    _createStreamingOverlay(assistant) {
-        try {
-            const nodeId = assistant.node?.id;
-            // 策略1：優先嚐試取得 Vue 節點容器
-            let mountContainer = document.querySelector(`[data-node-id="${nodeId}"]`);
-            let isLiteGraph = false;
-
-            if (!mountContainer) {
-                // 策略2：LiteGraph 模式，使用 Body 掛載 + Fixed 定位實現“裁切隔離”
-                mountContainer = document.body;
-                isLiteGraph = true;
-            }
-
-            // 建立外層容器
-            const container = document.createElement('div');
-            container.className = 'node-streaming-text-container';
-            if (isLiteGraph) {
-                container.classList.add('is-litegraph');
-            }
-
-            // 建立文字內容容器
-            const content = document.createElement('div');
-            content.className = 'node-streaming-text-content';
-
-            container.appendChild(content);
-            mountContainer.appendChild(container);
-
-            // LiteGraph 模式：啟動幀同步位置鎖定
-            let syncHandler = null;
-            if (isLiteGraph) {
-                const syncPos = () => {
-                    if (!assistant.streamingOverlay || !assistant.streamingOverlay.container) return;
-                    this._syncLiteGraphPosition(assistant, container);
-                    syncHandler = requestAnimationFrame(syncPos);
-                };
-                syncHandler = requestAnimationFrame(syncPos);
-            }
-
-            // 觸發入場動畫
-            requestAnimationFrame(() => {
-                container.classList.add('show');
-            });
-
-            return { container, content, isLiteGraph, syncHandler };
-        } catch (error) {
-            logger.error(`建立流式顯示容器失敗: ${error.message}`);
-            return null;
-        }
-    }
-
-    /**
-     * LiteGraph 模式下的位置與幾何同步 (Viewport 絕對定位)
-     */
-    _syncLiteGraphPosition(assistant, container) {
-        const node = assistant.node;
-        if (!node || !app.canvas) return;
-
-        const ds = app.canvas.ds;
-        const pos = node.pos;
-        const size = node.size;
-        const scale = ds?.scale || 1;
-
-        // 1. 取得節點左上角的螢幕座標
-        let screenX, screenY;
-        if (ds && typeof ds.canvas_to_screen === 'function') {
-            const screenPos = ds.canvas_to_screen(pos[0], pos[1]);
-            screenX = screenPos[0];
-            screenY = screenPos[1];
-        } else {
-            screenX = (pos[0] + (ds?.offset?.[0] || 0)) * scale;
-            screenY = (pos[1] + (ds?.offset?.[1] || 0)) * scale;
-        }
-
-        // 2. 同步幾何尺寸：將節點的邏輯寬度、高度轉換成螢幕物理畫素
-        // 關鍵點：容器的寬高必須隨 scale 同步，才能防止文字“溢位”節點物理邊界
-        const physicalWidth = size[0] * scale;
-        const physicalHeight = 100 * scale; // 邏輯高度 100px 轉換為物理畫素
-
-        // 3. 計算對齊位置
-        // 底部工具欄高度邏輯值為 35px，轉換後為 35 * scale
-        const bottomOffset = 35 * scale;
-        const top = screenY + (size[1] * scale) - bottomOffset - physicalHeight;
-
-        // 4. 應用樣式到同步容器
-        container.style.width = `${physicalWidth - 16 * scale}px`; // 減去邊緣間距
-        container.style.height = `${physicalHeight}px`;
-        container.style.left = `${screenX + 8 * scale}px`;
-        container.style.top = `${top}px`;
-
-        // 5. 同步內容縮放：確保字號隨節點大小變化
-        // 注意：我們透過改變容器的 fontSize 來影響內容。
-        // content 容器內部使用相對單位或依靠父級繼承。
-        const content = container.querySelector('.node-streaming-text-content');
-        if (content) {
-            content.style.fontSize = `${10 * scale}px`;
-            content.style.lineHeight = `${1.6}`;
-        }
-    }
-
-    /**
-     * 移除流式內嵌容器
-     */
-    _removeStreamingOverlay(assistant, overlayObj) {
-        if (!overlayObj || !overlayObj.container) return;
-        const { container, syncHandler } = overlayObj;
-
-        // 停止同步迴圈
-        if (syncHandler) {
-            cancelAnimationFrame(syncHandler);
-        }
-
-        try {
-            container.classList.remove('show');
-            setTimeout(() => {
-                if (container.parentNode) {
-                    container.parentNode.removeChild(container);
-                }
-            }, 300);
-        } catch (error) {
-            logger.error(`移除流式容器失敗: ${error.message}`);
-            if (container.parentNode) container.parentNode.removeChild(container);
-        }
-    }
-
-    /**
-     * 處理影像分析
-     */
-    async handleImageAnalysis(assistant, lang) {
-        // 儲存目前請求ID，用於取消操作
-        let currentRequestId = null;
-
-        try {
-            const node = assistant.node;
-
-            // Vue Node 2.0 模式：從 DOM 取得目前顯示的影像
-            // 傳統 LiteGraph 模式：使用 node.imgs 屬性
-            let currentImage = null;
-            const isVueMode = nodeMountService.isVueNodesMode();
-
-            if (isVueMode) {
-                // Vue Node 2.0 模式：從節點容器的 DOM 中取得影像
-                const nodeContainer = document.querySelector(`[data-node-id="${node.id}"]`);
-                if (nodeContainer) {
-                    // 查詢節點容器內的 img 元素（優先查詢預覽影像）
-                    const imgElement = nodeContainer.querySelector('img');
-                    if (imgElement && imgElement.src) {
-                        // 使用 DOM 中的影像 src
-                        currentImage = imgElement.src;
-                        logger.debug(`[影像小助手-Vue模式] 從DOM取得影像 | 節點ID: ${node.id}`);
-                    }
-                }
-            }
-
-            // 如果 Vue 模式未找到影像，或者是傳統模式，使用 node.imgs
-            if (!currentImage) {
-                if (!node.imgs || node.imgs.length === 0) {
-                    throw new Error('未找到有效的影像');
-                }
-                currentImage = node.imgs[node.imageIndex || 0];
-                if (!currentImage) {
-                    throw new Error('未找到有效的影像');
-                }
-            }
-
-            // 取得按鈕元素
-            const buttonId = lang === 'en' ? 'caption_en' : 'caption_zh';
-            const buttonElement = assistant.buttons[buttonId];
-            if (!buttonElement) {
-                throw new Error('未找到按鈕元素');
-            }
-
-            // 檢查按鈕是否已經處於處理狀態，如果是，則取消目前請求
-            if (buttonElement.classList.contains('button-processing') && assistant.currentRequestId) {
-                // 取消目前請求
-                await APIService.cancelRequest(assistant.currentRequestId);
-
-                // 顯示取消提示
-                UIToolkit.showStatusTip(
-                    buttonElement,
-                    'info',
-                    '反推已取消',
-                    { x: buttonElement.getBoundingClientRect().left + buttonElement.offsetWidth / 2, y: buttonElement.getBoundingClientRect().top }
-                );
-
-                // 重置按鈕狀態
-                this._setButtonState(assistant, buttonId, 'processing', false);
-
-                // 恢復其他按鈕狀態
-                Object.keys(assistant.buttons).forEach(id => {
-                    if (id !== buttonId) {
-                        this._setButtonState(assistant, id, 'disabled', false);
-                    }
-                });
-
-                // 更新小助手狀態為非啟用狀態
-                this._updateAssistantActiveState(assistant, false);
-
-                // 清除目前請求ID
-                assistant.currentRequestId = null;
-
-                return;
-            }
-
-            // 設定目前按鈕為處理中狀態
-            this._setButtonState(assistant, buttonId, 'processing', true);
-
-            // 停用其他按鈕
-            Object.keys(assistant.buttons).forEach(id => {
-                if (id !== buttonId) {
-                    this._setButtonState(assistant, id, 'disabled', true);
-                }
-            });
-
-            // 更新小助手狀態為啟用狀態
-            this._updateAssistantActiveState(assistant, true);
-
-            // 顯示載入狀態提示
-            const tipMessage = lang === 'en' ? "反推提示詞...（英文）" : "反推提示詞...（中文）";
-            UIToolkit.showStatusTip(
-                buttonElement,
-                'loading',
-                tipMessage,
-                { x: buttonElement.getBoundingClientRect().left + buttonElement.offsetWidth / 2, y: buttonElement.getBoundingClientRect().top }
-            );
-
-            // 生成請求ID
-            // 生成請求ID
-            currentRequestId = APIService.generateRequestId('icap', null, node.id);
-            // 儲存到assistant物件中，以便取消操作
-            assistant.currentRequestId = currentRequestId;
-
-            // 將影像轉換為Base64
-            let imageBase64;
-            try {
-                imageBase64 = await APIService.imageToBase64(currentImage);
-                if (!imageBase64) {
-                    throw new Error('影像轉換失敗');
-                }
-            } catch (e) {
-                throw new Error(`影像轉換失敗: ${e.message || e}`);
-            }
-
-            // 確保影像資料格式正確
-            if (typeof imageBase64 !== 'string') {
-                throw new Error(`影像資料型別錯誤: ${typeof imageBase64}`);
-            }
-
-            // 確保影像資料是Base64格式
-            if (!imageBase64.startsWith('data:image')) {
-                imageBase64 = `data:image/jpeg;base64,${imageBase64}`;
-            }
-
-            // 取得目前啟用的提示詞內容
-            let promptContent = '';
-            try {
-                const response = await fetch(APIService.getApiUrl('/config/system_prompts'));
-                if (response.ok) {
-                    const data = await response.json();
-                    const activePromptKey = `vision_${lang}`;
-                    const activePromptId = data.active_prompts?.[activePromptKey];
-                    if (activePromptId && data.vision_prompts?.[activePromptId]) {
-                        promptContent = data.vision_prompts[activePromptId].content;
-                    }
-                }
-                if (!promptContent) {
-                    throw new Error(`未找到有效的 ${lang === 'zh' ? '中文' : '英文'} 反推提示詞`);
-                }
-            } catch (error) {
-                throw new Error(`取得反推規則失敗: ${error.message}`);
-            }
-
-            // 根據開關選擇流式或阻塞式 API
-            let result;
-            let fullContent = '';
-
-            if (FEATURES.enableStreaming !== false) {
-                // 建立內嵌流式物件
-                const overlayObj = this._createStreamingOverlay(assistant);
-                if (!overlayObj) {
-                    logger.error("[影像小助手] 無法建立內嵌流式顯示物件");
-                    return;
-                }
-                assistant.streamingOverlay = overlayObj;
-                // 使用流式 API 呼叫影像分析服務
-                result = await APIService.llmAnalyzeImageStream(
-                    imageBase64,
-                    promptContent,
-                    currentRequestId,
-                    (chunk) => {
-                        // 流式回撥：實時更新浮層內容
-                        fullContent += chunk;
-                        if (assistant.streamingOverlay && assistant.streamingOverlay.content) {
-                            const contentEl = assistant.streamingOverlay.content;
-
-                            // 更新文字內容
-                            contentEl.textContent = fullContent;
-
-                            // 滾動容器（保持在底部）
-                            const container = assistant.streamingOverlay.container;
-                            container.scrollTop = container.scrollHeight;
-                        }
-                    }
-                );
-
-                // 確保流式內容在完成後被賦值到結果物件中
-                if (result && result.success && fullContent) {
-                    if (!result.data) result.data = {};
-                    result.data.description = fullContent;
-                }
-            } else {
-                // ---阻塞輸出：直接呼叫影像分析服務---
-                result = await APIService.llmAnalyzeImage(
-                    imageBase64,
-                    promptContent,
-                    currentRequestId
-                );
-            }
-
-            // 移除流式內嵌容器
-            if (assistant.streamingOverlay) {
-                this._removeStreamingOverlay(assistant, assistant.streamingOverlay);
-                assistant.streamingOverlay = null;
-            }
-
-            // 清除目前請求ID
-            assistant.currentRequestId = null;
-
-            // 檢查是否被取消
-            if (result && result.cancelled) {
-                logger.debug(`影像分析請求已取消 | ID: ${currentRequestId}`);
-                return;
-            }
-
-            if (!result || !result.success) {
-                const errorMsg = result?.error || '未知錯誤';
-                throw new Error(errorMsg);
-            }
-
-            // 取得描述文字（優先使用流式收集的內容）
-            const description = fullContent || result.data?.description;
-            if (!description) {
-                throw new Error('未取得到影像描述');
-            }
-
-            // 嘗試複製到剪貼簿
-            let copySuccess = false;
-            try {
-                // 優先使用現代的 Clipboard API
-                if (navigator.clipboard && window.isSecureContext) {
-                    await navigator.clipboard.writeText(description);
-                    copySuccess = true;
-                } else {
-                    // 建立一個臨時的textarea元素
-                    const textarea = document.createElement('textarea');
-                    textarea.value = description;
-                    textarea.style.position = 'fixed';
-                    textarea.style.left = '0';
-                    textarea.style.top = '0';
-                    textarea.style.opacity = '0';
-                    document.body.appendChild(textarea);
-
-                    // 嘗試聚焦並選取文字
-                    textarea.focus();
-                    textarea.select();
-                    textarea.setSelectionRange(0, textarea.value.length);
-
-                    // 嘗試複製
-                    try {
-                        copySuccess = document.execCommand('copy');
-                    } catch (err) {
-                        logger.warn(`execCommand複製失敗: ${err.message}`);
-                    }
-
-                    // 移除臨時元素
-                    document.body.removeChild(textarea);
-                }
-
-                if (!copySuccess) {
-                    throw new Error('複製到剪貼簿操作未能成功執行');
-                }
-            } catch (copyError) {
-                logger.warn(`複製到剪貼簿失敗: ${copyError.message}`);
-                // 即使複製失敗也繼續執行，不丟擲錯誤，但記錄狀態
-                copySuccess = false;
-            }
-
-            // 為目前影像節點建立歷史記錄
-            HistoryCacheService.addHistory({
-                node_id: node.id,
-                input_id: "image",
-                content: description,
-                operation_type: 'caption',
-                timestamp: Date.now(),
-                request_id: currentRequestId
-            });
-
-            // 顯示成功提示
-            const successMessage = copySuccess
-                ? (lang === 'en' ? "反推完成，已複製到剪貼簿" : "反推完成，已複製到剪貼簿")
-                : (lang === 'en' ? "反推完成，但複製失敗" : "反推完成，但複製失敗");
-
-            UIToolkit.showStatusTip(
-                buttonElement,
-                copySuccess ? 'success' : 'warning',
-                successMessage,
-                { x: buttonElement.getBoundingClientRect().left + buttonElement.offsetWidth / 2, y: buttonElement.getBoundingClientRect().top }
-            );
-
-            // 限制Toast顯示的文字長度
-            const maxLength = 40;
-            const truncatedDescription = description.length > maxLength
-                ? description.substring(0, maxLength) + '...'
-                : description;
-
-            // 顯示Toast提示
-            app.extensionManager.toast.add({
-                severity: copySuccess ? "success" : "info",
-                summary: copySuccess
-                    ? (lang === 'en' ? "影像反推完成（英文），請使用 ctrl+v 貼上" : "影像反推完成（中文），請使用 ctrl+v 貼上")
-                    : (lang === 'en' ? "影像反推完成（英文），但複製失敗，請手動複製" : "影像反推完成（中文），但複製失敗，請手動複製"),
-                detail: truncatedDescription,
-                life: 5000
-            });
-
-            // 如果複製失敗，建立一個對話方塊顯示結果，允許使用者手動複製
-            if (!copySuccess) {
-                this._showCopyDialog(description, lang);
-            }
-
-        } catch (error) {
-            // 清除目前請求ID
-            assistant.currentRequestId = null;
-
-            logger.error(`影像分析失敗: ${error.message}`);
-
-            // 取得按鈕元素
-            const buttonId = lang === 'en' ? 'caption_en' : 'caption_zh';
-            const buttonElement = assistant.buttons[buttonId];
-
-            if (buttonElement) {
-                // 顯示錯誤提示
-                UIToolkit.showStatusTip(
-                    buttonElement,
-                    'error',
-                    error.message,
-                    { x: buttonElement.getBoundingClientRect().left + buttonElement.offsetWidth / 2, y: buttonElement.getBoundingClientRect().top }
-                );
-            };
-
-            app.extensionManager.toast.add({
-                severity: "error",
-                summary: lang === 'en' ? "Error" : "錯誤",
-                detail: error.message,
-                life: 3000
-            });
-        } finally {
-            // 取得按鈕ID
-            const buttonId = lang === 'en' ? 'caption_en' : 'caption_zh';
-
-            // 重置目前按鈕狀態
-            this._setButtonState(assistant, buttonId, 'processing', false);
-
-            // 恢復其他按鈕狀態
-            Object.keys(assistant.buttons).forEach(id => {
-                if (id !== buttonId) {
-                    this._setButtonState(assistant, id, 'disabled', false);
-                }
-            });
-
-            // 更新小助手狀態為非啟用狀態
-            this._updateAssistantActiveState(assistant, false);
-        }
-    }
-
-    /**
-     * 顯示覆制對話方塊
-     * 當剪貼簿API失敗時，提供一個對話方塊讓使用者手動複製內容
-     */
-    _showCopyDialog(content, lang) {
-        // 建立對話方塊容器
-        const dialogContainer = document.createElement('div');
-        dialogContainer.className = 'image-assistant-copy-dialog';
-
-        // 建立標題
-        const title = document.createElement('div');
-        title.className = 'image-assistant-copy-dialog-title';
-        title.textContent = '由於剪貼簿許可權被限制，請手動點選複製提示詞內容';
-        dialogContainer.appendChild(title);
-
-        // 建立關閉按鈕
-        const closeButton = document.createElement('button');
-        closeButton.className = 'image-assistant-copy-dialog-close';
-        closeButton.onclick = () => {
-            document.body.removeChild(dialogContainer);
-        };
-
-        // 新增關閉圖示
-        UIToolkit.addIconToButton(closeButton, 'pi-times', '關閉');
-        dialogContainer.appendChild(closeButton);
-
-        // 建立文字區域
-        const contentArea = document.createElement('textarea');
-        contentArea.className = 'image-assistant-copy-dialog-textarea';
-        contentArea.value = content;
-        contentArea.readOnly = true;
-        dialogContainer.appendChild(contentArea);
-
-        // 建立複製按鈕
-        const copyButton = document.createElement('button');
-        copyButton.className = 'image-assistant-copy-dialog-copy-btn';
-        copyButton.textContent = '複製到剪貼簿';
-        copyButton.onclick = () => {
-            contentArea.select();
-            try {
-                const success = document.execCommand('copy');
-                if (success) {
-                    copyButton.textContent = '複製成功!';
-                    // 複製成功後，延遲500ms關閉彈窗，讓使用者看到成功提示
-                    setTimeout(() => {
-                        if (document.body.contains(dialogContainer)) {
-                            document.body.removeChild(dialogContainer);
-                        }
-                    }, 500);
-                } else {
-                    copyButton.textContent = '複製失敗，請手動選擇和複製';
-                    contentArea.focus();
-                }
-            } catch (err) {
-                copyButton.textContent = '複製失敗，請手動選擇和複製';
-                contentArea.focus();
-            }
-        };
-        dialogContainer.appendChild(copyButton);
-
-        // 新增到文件
-        document.body.appendChild(dialogContainer);
-
-        // 聚焦內容區域，使使用者可以立即複製
-        setTimeout(() => {
-            contentArea.focus();
-            contentArea.select();
-        }, 100);
-    }
-
-    /**
-     * 設定按鈕狀態
-     */
-    _setButtonState(assistant, buttonId, stateType, value = true) {
-        try {
-            const button = assistant.buttons[buttonId];
-            if (!button) return;
-
-            const stateClass = `button-${stateType}`;
-
-            if (value) {
-                button.classList.add(stateClass);
-                // 如果是停用狀態，新增disabled屬性
-                if (stateType === 'disabled') {
-                    button.setAttribute('disabled', 'disabled');
-                }
-            } else {
-                button.classList.remove(stateClass);
-                // 如果取消停用狀態，移除disabled屬性
-                if (stateType === 'disabled') {
-                    button.removeAttribute('disabled');
-                }
-            }
-
-            // 更新按鈕可點選狀態
-            this._updateButtonClickability(button, stateType, value);
-
-        } catch (error) {
-            logger.error(`按鈕狀態 | 設定失敗 | 按鈕:${buttonId} | 狀態:${stateType} | 錯誤:${error.message}`);
-        }
-    }
-
-    /**
-     * 更新按鈕可點選狀態
-     */
-    _updateButtonClickability(button, stateType, value) {
-        // 檢查按鈕是否處於停用狀態
-        const isDisabled = button.classList.contains('button-disabled');
-
-        // 處理中的按鈕仍然可點選（用於取消操作）
-        const isProcessing = button.classList.contains('button-processing');
-
-        if (isDisabled) {
-            // 如果按鈕被停用，阻止點選事件
-            button.style.pointerEvents = 'none';
-        } else {
-            // 恢復點選事件，包括處理中的按鈕
-            button.style.pointerEvents = 'auto';
+        if (button) {
+            assistant.container.addButton(button, 'image_to_text');
         }
     }
 
@@ -1562,65 +768,17 @@ class ImageCaption {
      */
     _checkAssistantActiveState(assistant) {
         if (!assistant || !assistant.buttons) return false;
-
-        // 0. 檢查是否正在切換彈窗（切換期間不允許摺疊）
-        if (PopupManager._isTransitioning) {
-
-            return true;
-        }
-
-        // 1. 檢查右鍵選單是否可見（並且屬於目前 assistant）
-        if (buttonMenu.isMenuVisible && buttonMenu.menuContext?.widget === assistant) {
-
-            return true;
-        }
-
-        // 2. 檢查 PopupManager 的活動彈窗是否屬於目前 assistant
-        if (PopupManager.activePopupInfo?.buttonInfo?.widget === assistant) {
-
-            return true;
-        }
-
-        // 3. 檢查按鈕的 active/processing 狀態
+        if (PopupManager._isTransitioning) return true;
+        if (buttonMenu.isMenuVisible && buttonMenu.menuContext?.widget === assistant) return true;
+        if (PopupManager.activePopupInfo?.buttonInfo?.widget === assistant) return true;
         for (const buttonId in assistant.buttons) {
             const button = assistant.buttons[buttonId];
             if (button.classList.contains('button-active') ||
                 button.classList.contains('button-processing')) {
-
                 return true;
             }
         }
-
         return false;
-    }
-
-    /**
-     * 更新小助手啟用狀態
-     */
-    _updateAssistantActiveState(assistant, isActive) {
-        if (!assistant) return;
-
-        // 更新啟用狀態
-        assistant.isActive = isActive;
-
-        // 如果啟用，強制顯示小助手
-        if (isActive) {
-            this.showAssistantUI(assistant);
-        } else {
-            // 如果不再啟用，先更新可見性
-            this.updateAssistantVisibility(assistant);
-
-            // 然後手動觸發自動摺疊（如果小助手仍然可見且處於展開狀態）
-            if (assistant.element &&
-                assistant.element.style.display !== 'none' &&
-                !assistant.isCollapsed &&
-                !assistant.isTransitioning) {
-                // 延遲一點時間再觸發摺疊，讓使用者有時間看到結果
-                setTimeout(() => {
-                    this.triggerAutoCollapse(assistant);
-                }, 1500); // 1.5秒後自動摺疊，給使用者足夠時間檢視結果
-            }
-        }
     }
 
     /**

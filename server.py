@@ -3,6 +3,7 @@ from server import PromptServer
 from .config_manager import config_manager
 from .services.llm import LLMService
 from .services.vlm import VisionService
+from .services.caption_jobs import get_caption_job_manager
 from .services.model_list import get_models_from_service
 import base64
 import json
@@ -1160,6 +1161,51 @@ async def cancel_request(request):
         error_msg = str(e)
         print(f"{ERROR_PREFIX} 取消請求時發生異常 | 錯誤:{error_msg}")
         return web.json_response({"success": False, "error": error_msg}, status=500)
+
+@PromptServer.instance.routes.post(f'{API_PREFIX}/caption/jobs')
+async def caption_job_create(request):
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"error": "invalid JSON body"}, status=400)
+
+    node_id = str(data.get("node_id") or "").strip()
+    image_key = str(data.get("image_key") or "").strip()
+    image = data.get("image")
+    workflow_id = str(data.get("workflow_id") or "").strip()
+    if not node_id or not image_key:
+        return web.json_response({"error": "node_id and image_key are required"}, status=400)
+    if not isinstance(image, str) or not image:
+        return web.json_response({"error": "image is required"}, status=400)
+
+    try:
+        job = await get_caption_job_manager().create(node_id, image_key, image, workflow_id)
+        return web.json_response({"job": job})
+    except Exception as exc:
+        return web.json_response({"error": str(exc)}, status=500)
+
+@PromptServer.instance.routes.get(f'{API_PREFIX}/caption/jobs/latest')
+async def caption_job_latest(request):
+    node_id = str(request.query.get("node_id") or "").strip()
+    image_key = str(request.query.get("image_key") or "").strip()
+    if not node_id or not image_key:
+        return web.json_response({"error": "node_id and image_key are required"}, status=400)
+    job = get_caption_job_manager().store.latest(node_id, image_key)
+    return web.json_response({"job": job})
+
+@PromptServer.instance.routes.get(f'{API_PREFIX}/caption/jobs/{{job_id}}')
+async def caption_job_get(request):
+    job = get_caption_job_manager().store.get(request.match_info["job_id"])
+    if job is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response({"job": job})
+
+@PromptServer.instance.routes.post(f'{API_PREFIX}/caption/jobs/{{job_id}}/cancel')
+async def caption_job_cancel(request):
+    job = await get_caption_job_manager().cancel(request.match_info["job_id"])
+    if job is None:
+        return web.json_response({"error": "not found"}, status=404)
+    return web.json_response({"job": job})
 
 # 新增API路由
 
