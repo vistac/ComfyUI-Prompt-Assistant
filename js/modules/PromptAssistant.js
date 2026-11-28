@@ -29,7 +29,9 @@ import { createSettingsDialog, closeModalWithAnimation } from "./uiComponents.js
 
 
 // Prompt node 判定（沿用 PromptChat 的目標欄位概念）
-const PROMPT_FIELDS = new Set(["prompt", "detail", "positive_prompt", "text"]);
+const PROMPT_FIELDS = new Set([
+    "prompt", "detail", "positive_prompt", "negative_prompt", "negative", "text",
+]);
 const PROMPT_SKIP_TYPES = new Set([
     "TextGenerate", "TextGenerateV2", "MarkdownNote", "Note", "PreviewAny", "ShowText"
 ]);
@@ -37,9 +39,16 @@ const PROMPT_SKIP_TYPES = new Set([
 function isPromptNodeWidget(widget) {
     const nodeType = widget?.nodeInfo?.nodeType || widget?.nodeInfo?.type || "";
     if (widget?.nodeInfo?.isNoteNode || PROMPT_SKIP_TYPES.has(nodeType)) return false;
-    const field = String(widget?.inputId || widget?.name || "").toLowerCase();
-    if (PROMPT_FIELDS.has(field)) return true;
-    return nodeType === "PrimitiveStringMultiline" && field === "value";
+    const fields = [
+        widget?.inputId,
+        widget?.name,
+        widget?.sourceWidgetName,
+        widget?.nodeInfo?.inputType,
+    ]
+        .filter(Boolean)
+        .map((value) => String(value).toLowerCase());
+    if (fields.some((field) => PROMPT_FIELDS.has(field))) return true;
+    return nodeType === "PrimitiveStringMultiline" && fields.includes("value");
 }
 
 const translationSessions = new Map();
@@ -1052,7 +1061,10 @@ class PromptAssistant {
             }
             // 補充注入查詢到的真實 textarea (解決 Litegraph 下 PromotedWidgetView 取得不到 inputEl 導致中止的問題)
             const mountContainer = nodeMountService.findMountContainer(node, inputWidget);
-            if (mountContainer && mountContainer.textarea) {
+            const existingInputEl = inputWidget.inputEl || inputWidget.element;
+            const hasAttachedTextarea = existingInputEl?.tagName === "TEXTAREA"
+                && document.body.contains(existingInputEl);
+            if (mountContainer && mountContainer.textarea && !hasAttachedTextarea) {
                 processedWidget = Object.create(processedWidget);
                 processedWidget.inputEl = mountContainer.textarea;
                 processedWidget.element = mountContainer.textarea;

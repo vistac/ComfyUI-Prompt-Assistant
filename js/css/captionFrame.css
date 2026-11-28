@@ -32,6 +32,25 @@
     background: #000 !important;
 }
 
+.caption-frame-dialog .p-dialog-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+}
+
+.caption-frame-dialog .p-dialog-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.caption-frame-dialog .p-dialog-header-icons {
+    flex: 0 0 auto;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+}
+
 /* --- 标题栏视频信息样式 --- */
 .video-header-info {
     flex: none;
@@ -77,8 +96,7 @@
     overflow: hidden;
     min-height: 0;
     /* Flex 嵌套中的关键，允许内容缩小 */
-    padding: 10px;
-    /* 给视频留一点边距 */
+    padding: 0;
     box-sizing: border-box;
 }
 
@@ -136,7 +154,7 @@
     position: relative;
     /* 增加高度：滑块头部 + 轨道 */
     height: 40px;
-    margin: 10px 20px 0;
+    margin: 0;
     cursor: pointer;
     flex-shrink: 0;
 }
@@ -238,6 +256,7 @@
 
 /* 控制区域容器 */
 .controls-container {
+    position: relative;
     flex-shrink: 0;
     /* 固定高度，不随父容器压缩 */
     background: var(--p-dialog-background);
@@ -246,8 +265,7 @@
     /* 改为横向 Flex 布局 */
     display: flex;
     flex-direction: row;
-    justify-content: space-between;
-    /* 两端对齐 */
+    justify-content: center;
     align-items: center;
     gap: 8px;
     width: 100%;
@@ -492,17 +510,17 @@
 }
 
 .caption-frame-dialog .frame-marker-range {
-    background: rgba(34, 197, 94, 0.25) !important;
-    border-left: 2px solid #22c55e !important;
-    border-right: 2px solid #22c55e !important;
+    background: var(--range-bg, rgba(34, 197, 94, 0.25)) !important;
+    border-left-color: var(--range-color, #22c55e) !important;
+    border-right-color: var(--range-color, #22c55e) !important;
 }
 
 .caption-frame-dialog .frame-marker-range:hover {
-    background: rgba(34, 197, 94, 0.35) !important;
+    background: var(--range-bg-hover, rgba(34, 197, 94, 0.35)) !important;
 }
 
 .caption-frame-dialog .range-handle:hover {
-    background: rgba(34, 197, 94, 0.5) !important;
+    background: var(--range-bg-hover, rgba(34, 197, 94, 0.5)) !important;
 }
 
 .caption-frame-dialog .drag-label {
@@ -510,24 +528,109 @@
     color: #fff !important;
 }
 
-.caption-frame-dialog .frame-tag.frame-tag-single {
-    background: #2563eb !important;
-    border-color: #2563eb !important;
-}
-
-.caption-frame-dialog .frame-tag.frame-tag-single:hover {
-    background: #1d4ed8 !important;
-}
-
-.caption-frame-dialog .frame-tag.frame-tag-range {
-    background: #16a34a !important;
-    border-color: #16a34a !important;
-}
-
-.caption-frame-dialog .frame-tag.frame-tag-range:hover {
-    background: #15803d !important;
-}
-
 .caption-frame-dialog .frame-tag .remove-frame {
     color: #fff !important;
+}
+
+/* Playback controls: reference-style play button and Comfy-style seek buttons */
+.caption-frame-dialog .caption-frame-play-button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #0b8ce9;
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 2px 10px rgba(11, 140, 233, 0.35);
+    transition: background 0.15s, transform 0.1s;
+}
+
+.caption-frame-dialog .caption-frame-play-button:hover {
+    background: #0a7ac9;
+}
+
+.caption-frame-dialog .caption-frame-play-button:active {
+    transform: scale(0.95);
+}
+
+.caption-frame-dialog .caption-frame-play-button .pi {
+    font-size: 18px;
+}
+
+.caption-frame-dialog .caption-frame-comfy-icon-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    background: var(--secondary-background, #27272a);
+    color: var(--fg-color, #fff);
+    border: 1px solid var(--p-divider-border-color, #3f3f46);
+}
+
+.caption-frame-dialog .caption-frame-comfy-icon-btn:hover {
+    background: var(--p-button-secondary-hover-background, #3f3f46);
+}
+
+.caption-frame-dialog .caption-frame-comfy-icon-btn .pi {
+    font-size: 14px;
+}
+
+.caption-frame-dialog .p-button .svg-icon {
+    width: 16px;
+    height: 16px;
+}
+
+.caption-frame-dialog .playback-controls {
+    align-items: center;
+}
+
+
+.caption-frame-dialog .p-dialog-footer {
+    justify-content: center;
+}
+
+.caption-frame-dialog .p-dialog-footer .p-button.caption-frame-confirm-btn {
+    background: var(--secondary-background, #27272a) !important;
+    color: var(--fg-color, #fff) !important;
+    border: 1px solid var(--p-divider-border-color, #3f3f46) !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+}
+
+.caption-frame-dialog .p-dialog-footer .p-button.caption-frame-confirm-btn:hover {
+    background: var(--p-button-secondary-hover-background, #3f3f46) !important;
+}
+
+.caption-frame-dialog .caption-frame-comfy-icon-btn .svg-icon {
+    width: 16px;
+    height: 16px;
+}
+
+
+.caption-frame-dialog .video-time-display {
+    position: absolute;
+    top: 50%;
+    left: 20px;
+    transform: translateY(-50%);
+    z-index: 6;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.68);
+    color: #e5e5e5;
+    font: 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+    pointer-events: none;
+}
+
+.caption-frame-dialog .frame-marker-range.is-active {
+    height: calc(100% + 6px) !important;
+    z-index: 3;
+    box-shadow: 0 0 8px var(--range-color, rgba(59, 130, 246, 0.65));
+}
+
+.caption-frame-dialog .frame-tag.is-active {
+    outline: 2px solid #fff;
+    outline-offset: 1px;
 }

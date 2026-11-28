@@ -7,7 +7,7 @@ import { app } from "../../../../scripts/app.js";
 import { api } from "../../../../scripts/api.js";
 import { createSettingsDialog, createInputGroup, createTooltip, createConfirmPopup } from "../modules/uiComponents.js";
 import { APIService } from "../services/api.js";
-import { findConnectedVideo } from "../services/videoSource.js";
+import { findConnectedVideo, videoSourceKey } from "../services/videoSource.js";
 
 // 引入專用樣式檔案（保留用於影片播放器特定的佈局樣式）
 const link = document.createElement("link");
@@ -18,6 +18,31 @@ document.head.appendChild(link);
 
 // 彈窗狀態跟蹤（防止重複開啟）
 let isDialogOpen = false;
+
+function manualSelectionStorageKey(videoInfo, fps) {
+    return "pa.video.manualSegments:" + videoSourceKey(videoInfo) + ":" + Number(fps || 0);
+}
+
+function loadManualSelection(key) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveManualSelection(key, selectedFrames) {
+    try {
+        const values = Array.from(selectedFrames || []);
+        if (!values.length) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(values));
+    } catch {
+        // localStorage may be unavailable
+    }
+}
 
 function collectManualSegments(selectedFrames) {
     const ranges = [];
@@ -197,6 +222,7 @@ export async function showFrameExtractionModal(node, options = {}) {
         totalFrames: actualTotalFrames,  // 實際總幀數
         duration: actualDuration,  // 實際持續時間
         selectedFrames: new Set(),
+        activeRange: null,
         rangeStart: null,
         // 幀索引驅動相關狀態
         currentFrameIndex: 0,  // 目前幀索引
@@ -210,8 +236,20 @@ export async function showFrameExtractionModal(node, options = {}) {
         }
     };
 
-    // 初始化已選幀狀態
-    if (!floating && state.widgets.manualIndex?.value) {
+    if (floating) {
+        state.manualStorageKey = manualSelectionStorageKey(videoInfo, state.fps);
+        for (const item of loadManualSelection(state.manualStorageKey)) {
+            if (typeof item === "string" && item.includes("-")) {
+                const [start, end] = item.split("-").map(Number);
+                if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+                    state.selectedFrames.add(`${start}-${end}`);
+                }
+            } else {
+                const frame = Number(item);
+                if (Number.isFinite(frame)) state.selectedFrames.add(Math.round(frame));
+            }
+        }
+    } else if (state.widgets.manualIndex?.value) {
         state.widgets.manualIndex.value.split(',').forEach(p => {
             p = p.trim();
             if (!p) return;
@@ -229,6 +267,8 @@ export async function showFrameExtractionModal(node, options = {}) {
         saveButtonText: floating ? '確認片段' : '確認應用',
         cancelButtonText: '取消',
         saveButtonIcon: 'pi-check',
+        saveButtonClassName: 'caption-frame-confirm-btn',
+        hideCancelButton: true,
         disableBackdropAndCloseOnClickOutside: true, // 不需要模態遮罩層，允許互動
         dialogClassName: 'caption-frame-dialog', // 自訂類名
 
@@ -462,33 +502,6 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         }
     };
 
-    // --- 資訊移動到標題欄 ---
-    let headerTimeSpan = null;
-    let headerFrameSpan = null;
-
-    if (headerElement) {
-        // 建立標題欄資訊容器（樣式在 captionFrame.css 中定義）
-        const infoContainer = document.createElement("div");
-        infoContainer.className = "video-header-info";
-
-        // 構建兩行資訊HTML
-        infoContainer.innerHTML = `
-            <div class="info-row"><span id="header-time">00:00.00/00:00.00</span></div>
-            <div class="info-row"><span id="header-frame">0/${state.totalFrames}</span>&nbsp;${state.fps}fps</div>
-        `;
-
-        // 插入到關閉按鈕之前
-        const icons = headerElement.querySelector('.p-dialog-header-icons');
-        if (icons) {
-            headerElement.insertBefore(infoContainer, icons);
-        } else {
-            headerElement.appendChild(infoContainer);
-        }
-
-        headerTimeSpan = infoContainer.querySelector("#header-time");
-        headerFrameSpan = infoContainer.querySelector("#header-frame");
-    }
-
     container.appendChild(frameContainer);
 
     // --- 統一時間軸元件（合併進度條滑塊和標記軌道）---
@@ -578,48 +591,35 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     controlsContainer.className = "controls-container";
     container.appendChild(controlsContainer);
 
-    // 輔助函式：建立按鈕
-    // 返回 { btn: HTMLElement, iconSpan: HTMLElement }
-    const createBtn = (text, iconClass, onClick, type = 'secondary', iconPos = 'left') => {
+    const videoTimeDisplay = document.createElement("div");
+    videoTimeDisplay.className = "video-time-display";
+    videoTimeDisplay.textContent = "00:00.00 / 00:00.00";
+    controlsContainer.appendChild(videoTimeDisplay);
+
+    const createComfyIconBtn = (iconClass, title, onClick) => {
         const btn = document.createElement("button");
-        // 複用 PrimeVue 按鈕樣式
-        btn.className = `p-button p-component p-button-${type} p-button-sm`;
-
-        // 僅圖示按鈕處理
-        const isIconOnly = !text && iconClass;
-        if (isIconOnly) {
-            btn.classList.add("p-button-icon-only");
-        }
-
-        let iconSpan = null;
-        if (iconClass) {
-            iconSpan = document.createElement("span");
-            // 僅圖示時不需要 left/right 定位類
-            iconSpan.className = isIconOnly
-                ? `p-button-icon pi ${iconClass}`
-                : `p-button-icon-${iconPos} pi ${iconClass}`;
-            btn.appendChild(iconSpan);
-        }
-
-        // 有文字時才新增 label
-        if (text) {
-            const labelSpan = document.createElement("span");
-            labelSpan.className = "p-button-label";
-            labelSpan.textContent = text;
-
-            if (iconPos === 'right' && iconSpan) {
-                // 圖示在右時，需要先移除再重新排列
-                btn.removeChild(iconSpan);
-                btn.appendChild(labelSpan);
-                btn.appendChild(iconSpan);
-            } else {
-                btn.appendChild(labelSpan);
-            }
-        }
-
+        btn.type = "button";
+        btn.className = "caption-frame-comfy-icon-btn inline-flex cursor-pointer touch-manipulation appearance-none items-center justify-center gap-2 rounded-md border-none font-inter text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 bg-secondary text-foreground hover:bg-accent";
+        btn.title = title;
+        btn.setAttribute("aria-label", title);
+        const icon = document.createElement("span");
+        icon.className = `pi ${iconClass}`;
+        btn.appendChild(icon);
         btn.onclick = onClick;
-        btn.style.marginRight = "5px";
-        return { btn, iconSpan };
+        return { btn, iconSpan: icon };
+    };
+
+    const createPlayButton = (onClick) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "caption-frame-play-button";
+        btn.title = "播放";
+        btn.setAttribute("aria-label", "播放");
+        const icon = document.createElement("span");
+        icon.className = "pi pi-play";
+        btn.appendChild(icon);
+        btn.onclick = onClick;
+        return { btn, iconSpan: icon };
     };
 
     // 2. 播放控制按鈕組 (左側)
@@ -627,58 +627,14 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     playbackControls.className = "playback-controls";
     playbackControls.style.marginTop = "0";
 
-    // 長按連續跳幀輔助函式
-    // @param {HTMLElement} btn 按鈕元素
-    // @param {Function} action 跳幀操作函式
-    const setupLongPressFrame = (btn, action) => {
-        let pressTimer = null; // 長按延遲定時器
-        let intervalTimer = null; // 連續觸發定時器
-
-        const startPress = () => {
-            // 立即執行一次跳幀
-            action();
-
-            // 設定延遲後開始連續跳幀
-            pressTimer = setTimeout(() => {
-                intervalTimer = setInterval(() => {
-                    action();
-                }, 50); // 每200ms跳一幀
-            }, 500); // 500ms後開始連續跳幀
-        };
-
-        const endPress = () => {
-            if (pressTimer) {
-                clearTimeout(pressTimer);
-                pressTimer = null;
-            }
-            if (intervalTimer) {
-                clearInterval(intervalTimer);
-                intervalTimer = null;
-            }
-        };
-
-        btn.addEventListener('mousedown', startPress);
-        btn.addEventListener('mouseup', endPress);
-        btn.addEventListener('mouseleave', endPress);
-    };
-
-    // 上一幀按鈕（使用 video.currentTime 快速預覽）
-    const prevFrameBtn = createBtn("上一幀", "pi-caret-left", null).btn;
-    setupLongPressFrame(prevFrameBtn, () => {
-        stopPlayback(); // 停止播放
-        if (state.currentFrameIndex > 0) {
-            state.currentFrameIndex--;
-            videoElement.currentTime = state.currentFrameIndex / state.fps;
-            updateDisplay();
-        }
-    });
-    playbackControls.appendChild(prevFrameBtn);
-
     // --- 播放/暫停功能（使用 video 元素流暢播放）---
     let isPlaying = false;
-    let animationFrameId = null;  // 用於取消動畫幀
+    let animationFrameId = null;
 
-    const playBtnObj = createBtn("播放", "pi-play", () => {
+    const backBtn = createComfyIconBtn("pi-angle-double-left", "後退 10 秒", () => seekBy(-10)).btn;
+    playbackControls.appendChild(backBtn);
+
+    const playBtnObj = createPlayButton(() => {
         if (isPlaying) {
             stopPlayback();
         } else {
@@ -687,81 +643,67 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     });
     playbackControls.appendChild(playBtnObj.btn);
 
-    // 使用 requestAnimationFrame 實現流暢的滑塊更新
     const updatePlaybackProgress = () => {
         if (!isPlaying) return;
 
-        // 使用 video.currentTime 計算連續的進度（而非離散幀索引）
         const currentTime = videoElement.currentTime;
         const duration = state.duration;
 
-        // 直接使用時間比例計算滑塊位置，實現平滑移動
         if (duration > 0) {
             const percent = Math.min(100, (currentTime / duration) * 100);
             sliderThumb.style.left = `${percent}%`;
         }
 
-        // 同時更新幀索引（用於顯示）
         const currentFrame = Math.floor(currentTime * state.fps);
         state.currentFrameIndex = Math.max(0, Math.min(state.totalFrames - 1, currentFrame));
 
-        // 更新頭部資訊顯示
         const formatTime = (s) => {
             const m = Math.floor(s / 60);
             const sec = Math.floor(s % 60);
             const ms = Math.floor((s % 1) * 100);
             return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
         };
-        if (headerTimeSpan) headerTimeSpan.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
-        if (headerFrameSpan) headerFrameSpan.textContent = `${state.currentFrameIndex} / ${state.totalFrames}`;
+        if (videoTimeDisplay) videoTimeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(duration)}`;
 
-        // 繼續下一幀動畫
         animationFrameId = requestAnimationFrame(updatePlaybackProgress);
     };
 
     const startPlayback = () => {
         if (isPlaying) return;
         isPlaying = true;
-
-        // 切換到影片播放模式
         switchToVideoMode(state.currentFrameIndex);
-
-        // 啟動流暢動畫更新
         animationFrameId = requestAnimationFrame(updatePlaybackProgress);
-
-        // 更新按鈕圖示
         if (playBtnObj.iconSpan) {
             playBtnObj.iconSpan.classList.remove("pi-play");
             playBtnObj.iconSpan.classList.add("pi-pause");
         }
+        playBtnObj.btn.title = "暫停";
+        playBtnObj.btn.setAttribute("aria-label", "暫停");
     };
 
     const stopPlayback = () => {
         if (!isPlaying) return;
         isPlaying = false;
 
-        // 取消動畫幀
         if (animationFrameId) {
             cancelAnimationFrame(animationFrameId);
             animationFrameId = null;
         }
 
-        // 暫停影片(不自動抓取精確幀，繼續顯示 video)
         videoElement.pause();
 
-        // 同步幀索引並更新顯示
         const currentFrameFromVideo = Math.floor(videoElement.currentTime * state.fps);
         state.currentFrameIndex = Math.max(0, Math.min(state.totalFrames - 1, currentFrameFromVideo));
         updateDisplay();
 
-        // 更新按鈕圖示
         if (playBtnObj.iconSpan) {
             playBtnObj.iconSpan.classList.remove("pi-pause");
             playBtnObj.iconSpan.classList.add("pi-play");
         }
+        playBtnObj.btn.title = "播放";
+        playBtnObj.btn.setAttribute("aria-label", "播放");
     };
 
-    // 影片播放結束時自動停止(保持 video 顯示，不切換到 img)
     videoElement.addEventListener("ended", () => {
         isPlaying = false;
         if (animationFrameId) {
@@ -774,24 +716,16 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
             playBtnObj.iconSpan.classList.remove("pi-pause");
             playBtnObj.iconSpan.classList.add("pi-play");
         }
+        playBtnObj.btn.title = "播放";
+        playBtnObj.btn.setAttribute("aria-label", "播放");
     });
 
-    // 下一幀按鈕（使用 video.currentTime 快速預覽）
-    const nextFrameBtn = createBtn("下一幀", "pi-caret-right", null).btn;
-    setupLongPressFrame(nextFrameBtn, () => {
-        stopPlayback(); // 停止播放
-        if (state.currentFrameIndex < state.totalFrames - 1) {
-            state.currentFrameIndex++;
-            videoElement.currentTime = state.currentFrameIndex / state.fps;
-            updateDisplay();
-        }
-    });
-    playbackControls.appendChild(nextFrameBtn);
+    const forwardBtn = createComfyIconBtn("pi-angle-double-right", "前進 10 秒", () => seekBy(10)).btn;
+    playbackControls.appendChild(forwardBtn);
 
     // 靜音切換按鈕
-    const muteBtnObj = createBtn("", "pi-volume-up", () => {
+    const muteBtnObj = createComfyIconBtn("pi-volume-up", "關閉聲音", () => {
         videoElement.muted = !videoElement.muted;
-        // 切換圖示
         if (muteBtnObj.iconSpan) {
             if (videoElement.muted) {
                 muteBtnObj.iconSpan.classList.remove("pi-volume-up");
@@ -801,6 +735,9 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
                 muteBtnObj.iconSpan.classList.add("pi-volume-up");
             }
         }
+        const title = videoElement.muted ? "開啟聲音" : "關閉聲音";
+        muteBtnObj.btn.title = title;
+        muteBtnObj.btn.setAttribute("aria-label", title);
     });
     playbackControls.appendChild(muteBtnObj.btn);
 
@@ -835,31 +772,14 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         return { prevEnd, nextStart };
     };
 
-    // 3. 標記控制按鈕組 (右側)
-    const markerControls = document.createElement("div");
-    markerControls.className = "playback-controls";
-    markerControls.style.marginTop = "0";
-    markerControls.style.display = "flex";
-    markerControls.style.gap = "8px";
-
-    const markFrameBtn = createBtn("", "pi-thumbtack", () => {
-        state.selectedFrames.add(state.currentFrameIndex);
-        renderTags();
-    }, "primary").btn;
-    markFrameBtn.title = "標記目前幀";
-    markFrameBtn.setAttribute("aria-label", "標記目前幀");
-    markerControls.appendChild(markFrameBtn);
-
-    const rangeStartBtn = createBtn("", "pi-flag", () => {
+    const rangeStartBtn = createComfyIconBtn("pi-flag", "設定片段起點", () => {
         state.rangeStart = state.currentFrameIndex;
         // 在軌道上顯示臨時閃爍標記
         renderRangeStartMarker();
-    }, "success").btn;
-    rangeStartBtn.title = "設定片段起點";
-    rangeStartBtn.setAttribute("aria-label", "設定片段起點");
-    markerControls.appendChild(rangeStartBtn);
+    }).btn;
+    playbackControls.insertBefore(rangeStartBtn, playBtnObj.btn);
 
-    const rangeEndBtn = createBtn("", "pi-flag-fill", (e) => {
+    const rangeEndBtn = createComfyIconBtn("pi-flag-fill", "設定片段終點", (e) => {
         if (state.rangeStart === null) {
             const button = e.target.closest('button');
             createConfirmPopup({
@@ -905,13 +825,10 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         // 移除臨時標記並渲染範圍標記
         removeRangeStartMarker();
         renderTags();
-    }, "danger").btn;
-    rangeEndBtn.title = "設定片段終點";
-    rangeEndBtn.setAttribute("aria-label", "設定片段終點");
-    markerControls.appendChild(rangeEndBtn);
+    }).btn;
+    playbackControls.insertBefore(rangeEndBtn, forwardBtn);
 
     controlsContainer.appendChild(playbackControls);
-    controlsContainer.appendChild(markerControls);
 
     // --- 已選幀列表區域 ---
     const listContainer = document.createElement("div");
@@ -927,13 +844,13 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     listHeader.appendChild(tagsList);
 
     // 清空按鈕（右側）
-    const clearBtnObj = createBtn("", "pi-eraser", () => {
+    const clearBtnObj = createComfyIconBtn("pi-eraser", "清空已選幀", () => {
         if (confirm("確定清空所有已選幀嗎？")) {
             state.selectedFrames.clear();
+            state.activeRange = null;
             renderTags();
         }
-    }, "danger");
-    clearBtnObj.btn.style.padding = "6px 8px";
+    });
     listHeader.appendChild(clearBtnObj.btn);
 
     listContainer.appendChild(listHeader);
@@ -967,12 +884,41 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
             return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(ms).padStart(2, '0')}`;
         };
 
-        if (headerTimeSpan) headerTimeSpan.textContent = `${formatTime(t)} / ${formatTime(d)}`;
-        if (headerFrameSpan) headerFrameSpan.textContent = `${currentFrame} / ${totalFrames}`;
+        if (videoTimeDisplay) videoTimeDisplay.textContent = `${formatTime(t)} / ${formatTime(d)}`;
+
 
         // 同步自訂滑塊位置
         updateSliderPosition(currentFrame);
     };
+
+    const seekBy = (seconds) => {
+        const duration = Number(state.duration || videoElement.duration || 0);
+        if (!duration) return;
+        const nextTime = Math.max(
+            0,
+            Math.min(duration, (videoElement.currentTime || 0) + seconds)
+        );
+        videoElement.currentTime = nextTime;
+        state.currentFrameIndex = Math.max(
+            0,
+            Math.min(state.totalFrames - 1, Math.floor(nextTime * state.fps))
+        );
+        frameImg.style.display = "none";
+        videoElement.style.display = "block";
+        updateDisplay();
+    };
+
+    let lastWheelSeekAt = 0;
+    const onWheelSeek = (event) => {
+        event.preventDefault();
+        const now = performance.now();
+        if (now - lastWheelSeekAt < 100) return;
+        lastWheelSeekAt = now;
+        if (event.deltaY === 0) return;
+        seekBy(event.deltaY < 0 ? 10 : -10);
+    };
+    frameContainer.addEventListener("wheel", onWheelSeek, { passive: false });
+    timelineContainer.addEventListener("wheel", onWheelSeek, { passive: false });
 
     // --- 渲染範圍起點臨時標記 ---
     const renderRangeStartMarker = () => {
@@ -1011,6 +957,31 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         document.querySelectorAll('.pa-tooltip').forEach(t => t.remove());
     };
 
+
+    const SEGMENT_COLORS = [
+        "#3b82f6", "#22c55e", "#f59e0b", "#ef4444",
+        "#a855f7", "#06b6d4", "#ec4899", "#84cc16",
+    ];
+
+    const hexToRgba = (hex, alpha) => {
+        const value = String(hex || "").replace("#", "");
+        if (value.length !== 6) return `rgba(34, 197, 94, ${alpha})`;
+        const r = parseInt(value.slice(0, 2), 16);
+        const g = parseInt(value.slice(2, 4), 16);
+        const b = parseInt(value.slice(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
+
+    const getSegmentColorMap = () => {
+        const ranges = Array.from(state.selectedFrames)
+            .filter((item) => typeof item === "string" && item.includes("-"))
+            .sort((a, b) => parseInt(a.split("-")[0], 10) - parseInt(b.split("-")[0], 10));
+        return new Map(ranges.map((item, index) => [
+            item,
+            SEGMENT_COLORS[index % SEGMENT_COLORS.length],
+        ]));
+    };
+
     // --- 渲染幀標記軌道 ---
     const renderMarkers = () => {
         // 清理可能殘留的 tooltip（拖動時元素被刪除但 tooltip 未銷燬）
@@ -1018,6 +989,7 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
         markerTrack.innerHTML = "";
         const totalFrames = state.totalFrames;
         if (totalFrames <= 0) return;
+        const colorMap = getSegmentColorMap();
 
         state.selectedFrames.forEach(item => {
             if (typeof item === 'string' && item.includes('-')) {
@@ -1029,8 +1001,13 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
 
                 const rangeEl = document.createElement("div");
                 rangeEl.className = "frame-marker-range";
+                const rangeColor = colorMap.get(item) || "#22c55e";
                 rangeEl.style.left = `${leftPercent}%`;
                 rangeEl.style.width = `${Math.max(widthPercent, 0.5)}%`;
+                rangeEl.style.setProperty("--range-color", rangeColor);
+                rangeEl.style.setProperty("--range-bg", hexToRgba(rangeColor, 0.25));
+                rangeEl.style.setProperty("--range-bg-hover", hexToRgba(rangeColor, 0.35));
+                if (state.activeRange === item) rangeEl.classList.add("is-active");
                 rangeEl.dataset.range = item;
                 rangeEl.dataset.originalItem = item;
 
@@ -1399,6 +1376,7 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
     // --- 渲染底部幀標籤 ---
     const renderTags = () => {
         tagsList.innerHTML = "";
+        const colorMap = getSegmentColorMap();
         const sorted = Array.from(state.selectedFrames).sort((a, b) => {
             const getStart = v => typeof v === 'string' ? parseInt(v.split('-')[0]) : v;
             return getStart(a) - getStart(b);
@@ -1409,12 +1387,33 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
             // 根據型別新增對應的樣式類
             const isRange = typeof item === 'string' && item.includes('-');
             tag.className = `frame-tag ${isRange ? 'frame-tag-range' : 'frame-tag-single'}`;
+            if (isRange) {
+                const color = colorMap.get(item) || "#16a34a";
+                tag.style.background = color;
+                tag.style.borderColor = color;
+                tag.style.cursor = "pointer";
+                if (state.activeRange === item) tag.classList.add("is-active");
+                tag.addEventListener("click", (event) => {
+                    if (event.target.closest(".remove-frame")) return;
+                    const start = parseInt(item.split("-")[0], 10);
+                    if (!Number.isFinite(start)) return;
+                    if (isPlaying) stopPlayback();
+                    state.activeRange = item;
+                    state.currentFrameIndex = start;
+                    videoElement.currentTime = start / state.fps;
+                    frameImg.style.display = "none";
+                    videoElement.style.display = "block";
+                    updateDisplay();
+                    renderTags();
+                });
+            }
             tag.innerHTML = `<span>${item}</span>`;
 
             const removeIcon = document.createElement("span");
             removeIcon.className = "remove-frame";
             removeIcon.innerHTML = "×";
             removeIcon.onclick = () => {
+                if (state.activeRange === item) state.activeRange = null;
                 state.selectedFrames.delete(item);
                 renderTags();
             };
@@ -1425,6 +1424,9 @@ function renderVideoInterface(container, state, videoInfo, headerElement) {
 
         // 同步更新標記軌道
         renderMarkers();
+        if (state.manualStorageKey) {
+            saveManualSelection(state.manualStorageKey, state.selectedFrames);
+        }
     };
 
     // --- 幀滑塊點選支援（在標記軌道上點選跳轉到指定幀）---

@@ -704,6 +704,17 @@ class ImageCaption {
     }
 
 
+    _videoJobInfo(job) {
+        return {
+            imageKey: job?.image_key,
+            video: job?.video || null,
+            workflowId: job?.workflow_id || "",
+            selectionMode: job?.selection_mode || "auto",
+            segments: job?.segments || null,
+            fps: job?.fps || null,
+        };
+    }
+
     async _startVideoJob(assistant, video, force = false, options = {}) {
         const selectionMode = options.selectionMode || "auto";
         const segments = selectionMode === "manual" ? options.segments : null;
@@ -740,6 +751,11 @@ class ImageCaption {
 
     async openManualVideoSegments(assistant) {
         try {
+            const active = await APIService.getActiveCaptionJob(assistant.node.id, "video");
+            if (active) {
+                this._openCaptionJob(assistant, active, this._videoJobInfo(active));
+                return;
+            }
             const video = await findConnectedVideo(assistant.node);
             if (!video) throw new Error("找不到可追溯的影片檔");
             if (video.error) throw new Error(video.error);
@@ -750,7 +766,7 @@ class ImageCaption {
                     const { job, info } = await this._startVideoJob(
                         assistant, video, false, { selectionMode: "manual", segments, fps }
                     );
-                    this._openCaptionJob(assistant, job, info);
+                    setTimeout(() => this._openCaptionJob(assistant, job, info), 350);
                 },
             });
         } catch (error) {
@@ -766,6 +782,11 @@ class ImageCaption {
 
     async handleVideoToText(assistant) {
         try {
+            const active = await APIService.getActiveCaptionJob(assistant.node.id, "video");
+            if (active) {
+                this._openCaptionJob(assistant, active, this._videoJobInfo(active));
+                return;
+            }
             const video = await findConnectedVideo(assistant.node);
             if (!video) throw new Error("找不到可追溯的影片檔");
             if (video.error) throw new Error(video.error);
@@ -871,20 +892,45 @@ class ImageCaption {
     addFunctionButtons(assistant) {
         if (!assistant?.element) return;
         const isVideo = this._isVideoNode(assistant.node);
+        if (isVideo) {
+            const autoButton = this.addButtonWithIcon(assistant, {
+                id: 'video_to_text',
+                title: '自動影生文',
+                icon: 'icon-box-a',
+                onClick: async (e, assistant) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    await this.handleVideoToText(assistant);
+                },
+                contextMenu: async (assistant) => this._getCaptionServiceMenu(assistant),
+            });
+            const manualButton = this.addButtonWithIcon(assistant, {
+                id: 'video_to_text_manual',
+                title: '手動選片段',
+                icon: 'icon-box-m',
+                onClick: async (e, assistant) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    await this.openManualVideoSegments(assistant);
+                },
+            });
+            if (autoButton) assistant.container.addButton(autoButton, 'video_to_text');
+            if (manualButton) assistant.container.addButton(manualButton, 'video_to_text_manual');
+            return;
+        }
         const button = this.addButtonWithIcon(assistant, {
-            id: isVideo ? 'video_to_text' : 'image_to_text',
-            title: isVideo ? '影生文字' : '圖生文字',
+            id: 'image_to_text',
+            title: '圖生文字',
             icon: 'icon-caption-en',
             onClick: async (e, assistant) => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (isVideo) await this.handleVideoToText(assistant);
-                else await this.handleImageToText(assistant);
+                await this.handleImageToText(assistant);
             },
             contextMenu: async (assistant) => this._getCaptionServiceMenu(assistant),
         });
         if (button) {
-            assistant.container.addButton(button, isVideo ? 'video_to_text' : 'image_to_text');
+            assistant.container.addButton(button, 'image_to_text');
         }
     }
 

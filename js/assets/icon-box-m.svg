@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none">
+  <path fill="none" d="M4 9V6.5A2.5 2.5 0 0 1 6.5 4H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <path fill="none" d="M15 4h2.5A2.5 2.5 0 0 1 20 6.5V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <path fill="none" d="M20 15v2.5a2.5 2.5 0 0 1-2.5 2.5H15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <path fill="none" d="M9 20H6.5A2.5 2.5 0 0 1 4 17.5V15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="12" y="12.4" text-anchor="middle" dominant-baseline="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" font-weight="700" fill="currentColor">M</text>
+</svg>

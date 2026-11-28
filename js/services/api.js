@@ -1056,6 +1056,17 @@ class APIService {
         return data.job;
     }
 
+    static async getActiveCaptionJob(nodeId, kind = null) {
+        const params = new URLSearchParams({ node_id: nodeId });
+        if (kind) params.set("kind", kind);
+        const response = await fetch(this.getApiUrl(`/caption/jobs/active?${params}`));
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        return data.job;
+    }
+
     static async cancelCaptionJob(jobId) {
         const response = await fetch(this.getApiUrl(`/caption/jobs/${encodeURIComponent(jobId)}/cancel`), {
             method: 'POST',

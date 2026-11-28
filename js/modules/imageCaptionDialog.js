@@ -1,6 +1,10 @@
 import { createSettingsDialog, closeModalWithAnimation } from "./uiComponents.js";
-import { sectionsOf } from "./translationDialog.js";
+import {
+    sectionsOf, beginGlobalQuery, endGlobalQuery, subscribeGlobalBusy,
+} from "./translationDialog.js";
 import { savePromptToLibrary } from "../services/promptLibrary.js";
+import { APIService } from "../services/api.js";
+import { detectMode, systemPrompt, parseLastReply } from "./promptChatPrompt.js";
 import { UIToolkit } from "../utils/UIToolkit.js";
 import { logger } from "../utils/logger.js";
 
@@ -182,6 +186,113 @@ function injectStyle() {
     background: #1d4ed8;
     color: #fff;
 }
+
+.pa-caption-dialog .pa-caption-chat {
+    flex: 0 0 210px;
+    min-height: 150px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+}
+.pa-caption-dialog .pa-caption-chat-response,
+.pa-caption-dialog .pa-caption-chat-input {
+    width: 100%;
+    resize: none;
+    border: 1px solid #27272a;
+    border-radius: 8px;
+    background: #18181b;
+    color: #d4d4d8;
+    padding: 8px 10px;
+    box-sizing: border-box;
+    font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    outline: none;
+}
+.pa-caption-dialog .pa-caption-chat-response {
+    flex: 1 1 0;
+    min-height: 70px;
+}
+.pa-caption-dialog .pa-caption-chat-input-wrap {
+    position: relative;
+    flex: 0 0 68px;
+    min-height: 68px;
+}
+.pa-caption-dialog .pa-caption-chat-input {
+    height: 100%;
+    padding-right: 44px;
+}
+.pa-caption-dialog .pa-caption-chat-send,
+.pa-caption-dialog .pa-caption-chat-sync {
+    position: absolute;
+    bottom: 8px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    cursor: pointer;
+    z-index: 2;
+}
+.pa-caption-dialog .pa-caption-chat-send { right: 8px; background: #27272a; }
+.pa-caption-dialog .pa-caption-chat-send:hover { background: #3f3f46; }
+.pa-caption-dialog .pa-caption-chat-sync { right: 44px; background: #0b8ce9; }
+.pa-caption-dialog .pa-caption-chat-sync:hover { background: #0a7ac9; }
+.pa-caption-dialog .pa-caption-chat-send:disabled,
+.pa-caption-dialog .pa-caption-chat-sync:disabled {
+    opacity: .4;
+    cursor: default;
+}
+.pa-caption-dialog .pa-caption-chat-spinner {
+    position: absolute;
+    left: 8px;
+    bottom: 7px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(24, 24, 27, .94);
+    pointer-events: none;
+}
+.pa-caption-dialog .pa-caption-chat-spinner[hidden] { display: none; }
+.pa-caption-dialog .pa-caption-chat-spinner span {
+    width: 4px;
+    height: 10px;
+    border-radius: 2px;
+    background: #3b82f6;
+    animation: pa-caption-bar .8s ease-in-out infinite;
+}
+.pa-caption-dialog .pa-caption-chat-spinner span:nth-child(2) { animation-delay: .12s; }
+.pa-caption-dialog .pa-caption-chat-spinner span:nth-child(3) { animation-delay: .24s; }
+.pa-caption-dialog .pa-caption-chat-spinner span:nth-child(4) { animation-delay: .36s; }
+.pa-caption-dialog .pa-caption-chat-spinner span:nth-child(5) { animation-delay: .48s; }
+.pa-caption-dialog .pa-caption-progress {
+    height: 3px;
+    margin-top: 2px;
+    border-radius: 2px;
+    background: #27272a;
+    overflow: hidden;
+}
+.pa-caption-dialog .pa-caption-progress[hidden] { display: none; }
+.pa-caption-dialog .pa-caption-progress::after {
+    content: "";
+    display: block;
+    width: 35%;
+    height: 100%;
+    border-radius: 2px;
+    background: #3b82f6;
+    animation: pa-caption-progress 1.1s ease-in-out infinite;
+}
+@keyframes pa-caption-progress {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(340%); }
+}
 `;
     document.head.appendChild(style);
 }
@@ -239,13 +350,26 @@ function createDialog() {
     let actionBusy = false;
     let actionButton = null;
     let libraryButton = null;
-    let loading = null;
     let errorBox = null;
     let columns = null;
     let englishContent = null;
     let chineseContent = null;
     let titleElement = null;
     let handlers = {};
+    let currentEnglish = "";
+    let currentChinese = "";
+    let jobBusy = false;
+    let chatBusy = false;
+    let globalBusy = false;
+    let chatReady = false;
+    let chatRequestId = null;
+    let chatResponse = null;
+    let chatInput = null;
+    let chatSendButton = null;
+    let chatSyncButton = null;
+    let chatSpinner = null;
+    let chatProgress = null;
+    let unsubscribeGlobalBusy = null;
 
     const hide = () => {
         if (!modal) return;
@@ -271,19 +395,106 @@ function createDialog() {
         UIToolkit.addIconToButton(actionButton, active ? "pi-stop-circle" : "icon-redo.svg", actionButton.title);
     };
 
+    const updateChatState = () => {
+        const busy = jobBusy || chatBusy || globalBusy;
+        if (chatSpinner) chatSpinner.hidden = !busy;
+        if (chatProgress) chatProgress.hidden = !busy;
+        const canChat = chatReady && !busy;
+        if (chatResponse) chatResponse.disabled = !chatReady;
+        if (chatInput) chatInput.disabled = !canChat;
+        if (chatSendButton) chatSendButton.disabled = !canChat;
+        if (chatSyncButton) {
+            const text = chatResponse?.value || "";
+            const strict = /\[ENGLISH PROMPT\]/i.test(text)
+                && /\[CHINESE ANALYSIS\]/i.test(text)
+                && Boolean(parseLastReply(text).english);
+            chatSyncButton.disabled = !chatReady || !strict;
+        }
+    };
+
+    const sendChat = async (instruction) => {
+        if (!chatReady || jobBusy || chatBusy || globalBusy) return;
+        const text = String(instruction || "").trim();
+        if (!text) return;
+        chatBusy = true;
+        beginGlobalQuery();
+        updateChatState();
+        const requestId = APIService.generateRequestId("capchat");
+        chatRequestId = requestId;
+        chatResponse.value = "";
+        try {
+            const mode = detectMode();
+            const context = {
+                mode,
+                target: { label: "影生文" },
+                lastPrompt: currentEnglish,
+                conditions: currentChinese,
+            };
+            const result = await APIService.formatPromptStream({
+                source: currentEnglish,
+                translation: currentChinese,
+                instruction: text,
+                system_prompt: systemPrompt(context),
+                user_prompt: `${text}\n\n請直接輸出完整格式，包含 [ENGLISH PROMPT] 與 [CHINESE ANALYSIS]，不要詢問是否輸出。`,
+                request_id: requestId,
+            }, (chunk) => {
+                if (chatRequestId !== requestId) return;
+                chatResponse.value += chunk;
+                chatResponse.scrollTop = chatResponse.scrollHeight;
+            });
+            if (!result?.success) throw new Error(result?.error || "生成失敗");
+            if (!chatResponse.value.trim()) {
+                chatResponse.value = result.data?.expanded || result.data?.content || "";
+            }
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                chatResponse.value = `錯誤：${error.message}`;
+            }
+        } finally {
+            if (chatRequestId === requestId) chatRequestId = null;
+            chatBusy = false;
+            endGlobalQuery();
+            updateChatState();
+        }
+    };
+
+    const syncChatResponse = () => {
+        if (!chatResponse?.value) return;
+        if (!/\[ENGLISH PROMPT\]/i.test(chatResponse.value)
+            || !/\[CHINESE ANALYSIS\]/i.test(chatResponse.value)) return;
+        const parsed = parseLastReply(chatResponse.value);
+        const english = parsed.english?.trim() || "";
+        if (!english) return;
+        currentEnglish = english;
+        if (parsed.chinese?.trim()) currentChinese = parsed.chinese.trim();
+        renderCaptionSections(englishContent, currentEnglish);
+        renderCaptionSections(chineseContent, currentChinese);
+        updateChatState();
+    };
+
     const render = (job) => {
         currentJob = job;
         if (!job) return;
         const active = job.status === "queued" || job.status === "running";
         const done = job.status === "done";
-        loading.hidden = !active;
+        jobBusy = active;
+        chatReady = done && Boolean(job.english);
         columns.hidden = !done;
         errorBox.hidden = active || done;
         if (done) {
-            renderCaptionSections(englishContent, job.english);
-            renderCaptionSections(chineseContent, job.chinese);
+            currentEnglish = job.english || "";
+            currentChinese = job.chinese || "";
+            renderCaptionSections(englishContent, currentEnglish);
+            renderCaptionSections(chineseContent, currentChinese);
             englishContent.scrollTop = 0;
             chineseContent.scrollTop = 0;
+            if (chatResponse) chatResponse.value = "";
+        } else if (active) {
+            currentEnglish = "";
+            currentChinese = "";
+            englishContent.innerHTML = "";
+            chineseContent.innerHTML = "";
+            if (chatResponse) chatResponse.value = "";
         }
         if (!active && !done) {
             errorBox.textContent = job.error || (job.status === "cancelled" ? "已取消" : "生成失敗");
@@ -292,6 +503,7 @@ function createDialog() {
             libraryButton.disabled = !done || !job.english;
         }
         updateActionButton();
+        updateChatState();
     };
 
     modal = createSettingsDialog({
@@ -347,15 +559,6 @@ function createDialog() {
             const body = document.createElement("div");
             body.className = "pa-caption-body";
 
-            loading = document.createElement("div");
-            loading.className = "pa-caption-loading";
-            const spinner = document.createElement("div");
-            spinner.className = "pa-caption-spinner";
-            for (let i = 0; i < 5; i++) spinner.appendChild(document.createElement("span"));
-            const loadingText = document.createElement("div");
-            loadingText.textContent = "生成中…";
-            loading.append(spinner, loadingText);
-
             errorBox = document.createElement("div");
             errorBox.className = "pa-caption-error";
             errorBox.hidden = true;
@@ -387,7 +590,67 @@ function createDialog() {
                 if (block) selectSyncedSection(chineseContent, englishContent, block);
             });
 
-            body.append(loading, errorBox, columns);
+            const chat = document.createElement("div");
+            chat.className = "pa-caption-chat";
+
+            chatResponse = document.createElement("textarea");
+            chatResponse.className = "pa-caption-chat-response";
+            chatResponse.readOnly = true;
+            chatResponse.spellcheck = false;
+            chatResponse.placeholder = "";
+            chatResponse.disabled = true;
+
+            const inputWrap = document.createElement("div");
+            inputWrap.className = "pa-caption-chat-input-wrap";
+            chatInput = document.createElement("textarea");
+            chatInput.className = "pa-caption-chat-input";
+            chatInput.spellcheck = false;
+            chatInput.placeholder = "請提示詞助手修改目前的影生文…";
+            chatInput.disabled = true;
+
+            chatSpinner = document.createElement("div");
+            chatSpinner.className = "pa-caption-chat-spinner";
+            chatSpinner.hidden = true;
+            for (let i = 0; i < 5; i++) chatSpinner.appendChild(document.createElement("span"));
+
+            chatSendButton = document.createElement("button");
+            chatSendButton.type = "button";
+            chatSendButton.className = "pa-caption-chat-send";
+            chatSendButton.title = "送出";
+            chatSendButton.innerHTML = '<i class="pi pi-send"></i>';
+            chatSendButton.disabled = true;
+            chatSendButton.addEventListener("click", () => {
+                const instruction = chatInput.value.trim();
+                if (!instruction) return;
+                chatInput.value = "";
+                sendChat(instruction);
+            });
+
+            chatSyncButton = document.createElement("button");
+            chatSyncButton.type = "button";
+            chatSyncButton.className = "pa-caption-chat-sync";
+            chatSyncButton.title = "同步到左右欄";
+            chatSyncButton.innerHTML = '<i class="pi pi-check"></i>';
+            chatSyncButton.disabled = true;
+            chatSyncButton.addEventListener("click", syncChatResponse);
+
+            chatInput.addEventListener("keydown", (event) => {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    const instruction = chatInput.value.trim();
+                    if (!instruction) return;
+                    chatInput.value = "";
+                    sendChat(instruction);
+                }
+            });
+
+            inputWrap.append(chatInput, chatSpinner, chatSyncButton, chatSendButton);
+            chatProgress = document.createElement("div");
+            chatProgress.className = "pa-caption-progress";
+            chatProgress.hidden = true;
+            chat.append(chatResponse, inputWrap, chatProgress);
+
+            body.append(errorBox, columns, chat);
             content.appendChild(body);
         },
     });
@@ -397,6 +660,10 @@ function createDialog() {
         ? modal.previousElementSibling
         : null;
     titleElement = modal.querySelector(".p-dialog-title");
+    unsubscribeGlobalBusy = subscribeGlobalBusy((busy) => {
+        globalBusy = Boolean(busy);
+        updateChatState();
+    });
     const headerClose = modal.querySelector(".p-dialog-header-close");
     if (headerClose) {
         headerClose.onclick = (event) => {
@@ -419,6 +686,14 @@ function createDialog() {
         },
         getJobId: () => currentJob?.job_id || null,
         dispose: () => {
+            if (chatRequestId) {
+                APIService.cancelRequest(chatRequestId);
+                chatRequestId = null;
+            }
+            if (unsubscribeGlobalBusy) {
+                unsubscribeGlobalBusy();
+                unsubscribeGlobalBusy = null;
+            }
             if (!modal) return;
             const modalToRemove = modal;
             modal = null;

@@ -100,6 +100,8 @@ class ResourceManager {
             'icon-translate.svg',
             'icon-caption-zh.svg',
             'icon-caption-en.svg',
+            'icon-box-a.svg',
+            'icon-box-m.svg',
             'icon-remove.svg',
             'icon-resize-handle.svg',
         ];

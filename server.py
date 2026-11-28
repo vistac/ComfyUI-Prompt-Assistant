@@ -1213,6 +1213,15 @@ async def caption_job_latest(request):
     job = get_caption_job_manager().store.latest(node_id, image_key)
     return web.json_response({"job": job})
 
+@PromptServer.instance.routes.get(f'{API_PREFIX}/caption/jobs/active')
+async def caption_job_active(request):
+    node_id = str(request.query.get("node_id") or "").strip()
+    kind = str(request.query.get("kind") or "").strip() or None
+    if not node_id:
+        return web.json_response({"error": "node_id is required"}, status=400)
+    job = get_caption_job_manager().store.active_for_node(node_id, kind)
+    return web.json_response({"job": job})
+
 @PromptServer.instance.routes.get(f'{API_PREFIX}/caption/jobs/{{job_id}}')
 async def caption_job_get(request):
     job = get_caption_job_manager().store.get(request.match_info["job_id"])

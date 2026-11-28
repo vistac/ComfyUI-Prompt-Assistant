@@ -191,6 +191,17 @@ class CaptionJobStore:
             return None
         return dict(max(matches, key=lambda item: (item.get("created_at", 0), item.get("job_id", ""))))
 
+    def active_for_node(self, node_id, kind=None):
+        matches = [
+            job for job in self._jobs.values()
+            if job.get("node_id") == str(node_id)
+            and job.get("status") in ACTIVE_STATUSES
+            and (not kind or job.get("kind") == kind)
+        ]
+        if not matches:
+            return None
+        return dict(max(matches, key=lambda item: (item.get("created_at", 0), item.get("job_id", ""))))
+
     def update(self, job_id, **fields):
         job = self._jobs.get(str(job_id))
         if not job:

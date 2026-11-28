@@ -32,6 +32,16 @@ function notifyGlobalBusy() {
     }
 }
 
+export function subscribeGlobalBusy(listener) {
+    activeBusyListeners.add(listener);
+    try {
+        listener(globalQueryCount > 0);
+    } catch {
+        // ignore listener errors
+    }
+    return () => activeBusyListeners.delete(listener);
+}
+
 export function beginGlobalQuery() {
     globalQueryCount += 1;
     notifyGlobalBusy();

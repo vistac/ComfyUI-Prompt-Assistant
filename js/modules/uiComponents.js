@@ -59,6 +59,8 @@ export function createSettingsDialog(options) {
             disableBackdropAndCloseOnClickOutside = false,
             onBackdropClick = null,
             hideFooter = false,  // 是否隱藏底部按鈕
+            hideCancelButton = false,
+            saveButtonClassName = null,
         } = options;
 
         let overlay = null;
@@ -303,6 +305,7 @@ export function createSettingsDialog(options) {
         saveButton.className = isDangerButton
             ? 'p-button p-component p-button-danger'
             : 'p-button p-component';
+        if (saveButtonClassName) saveButton.classList.add(saveButtonClassName);
         saveButton.innerHTML = `<span class="p-button-icon-left pi ${saveButtonIcon}"></span><span class="p-button-label">${saveButtonText}</span>`;
         saveButton.onclick = () => {
             // 如果是確認對話方塊中的返回按鈕，直接關閉確認對話方塊
@@ -331,7 +334,7 @@ export function createSettingsDialog(options) {
             }
         };
 
-        footer.appendChild(cancelButton);
+        if (!hideCancelButton) footer.appendChild(cancelButton);
         footer.appendChild(saveButton);
 
         // 加入拖動功能
