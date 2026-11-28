@@ -23,7 +23,7 @@ import { PopupManager } from "../utils/popupManager.js";
 import { MarkdownNoteTranslate } from "../utils/markdownNoteTranslate.js";
 import { showPromptTranslationDialog, beginGlobalQuery, endGlobalQuery } from "./translationDialog.js";
 import { savePromptToLibrary } from "../services/promptLibrary.js";
-import { detectMode, extractionPrompt, translationSystemPrompt } from "./promptChatPrompt.js";
+import { detectMode, extractionPrompt, translationSystemPrompt, optimizationSystemPrompt } from "./promptChatPrompt.js";
 import { createSettingsDialog, closeModalWithAnimation } from "./uiComponents.js";
 
 
@@ -1828,112 +1828,37 @@ class PromptAssistant {
                 icon: 'icon-expand',
                 onClick: async (e, widget) => {
                     logger.debug('按鈕點選 | 動作: 提示詞優化');
-
-                    // 如果按鈕處於 processing 狀態且被點選，直接返回，
-                    // 讓UIToolkit中的取消邏輯接管
-                    if (e.currentTarget.classList.contains('button-processing')) {
-                        return;
+                    const inputValue = getInputValue(widget) || "";
+                    const targetLabel = `${widget.nodeInfo?.nodeType || ""} / ${widget.inputId || ""}`;
+                    const sessionKey = widget.widgetKey || `${widget.nodeId}_${widget.inputId}`;
+                    const dialog = showPromptTranslationDialog({
+                        original: inputValue,
+                        translated: "",
+                        targetLabel,
+                        allowEmptySource: true,
+                        systemPromptOverride: optimizationSystemPrompt,
+                        getCurrentTargetValue: () => getInputValue(widget),
+                        onApply: (text) => {
+                            HistoryCacheService.addHistory({
+                                workflow_id: widget.nodeInfo?.workflow_id || '',
+                                node_id: widget.nodeId,
+                                input_id: widget.inputId,
+                                content: text,
+                                operation_type: 'expand',
+                                timestamp: Date.now()
+                            });
+                            this.updateInputWithHighlight(widget, text, { html: false });
+                            HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, text);
+                            UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
+                            translationSessions.delete(sessionKey);
+                        },
+                    });
+                    if (dialog) {
+                        dialog.startChat(
+                            '請將目前原始提示詞轉成格式化英文 prompt；若目前原始提示詞為空，請依目前工作流與模式產生一組完整、可直接使用的 prompt。請直接輸出 [ENGLISH PROMPT] 與 [CHINESE ANALYSIS]，不要詢問是否輸出。',
+                            { autoSync: true }
+                        );
                     }
-
-                    await UIToolkit.handleAsyncButtonOperation(
-                        widget,
-                        'expand',
-                        e.currentTarget,
-                        async (notifyCancelReady) => {
-                            try {
-                                // 取得輸入值 - 使用統一的getInputValue函式
-                                const inputValue = getInputValue(widget);
-                                logger.debug(`[提示詞優化] 取得到的輸入值長度: ${inputValue?.length || 0}`);
-
-                                if (!inputValue || inputValue.trim() === '') {
-                                    throw new Error('請輸入要優化的提示詞');
-                                }
-
-                                // 生成唯一request_id
-                                const request_id = APIService.generateRequestId('exp', null, widget.nodeId);
-
-                                translationRequestId = request_id;
-                                activePromptRequestId = request_id;
-                                // 通知UI可以準備取消操作了
-                                notifyCancelReady(request_id);
-
-                                // 根據開關選擇流式或阻塞式 API
-                                let result;
-                                let streamContent = '';
-
-                                if (FEATURES.enableStreaming !== false) {
-                                    // 顯示流式優化中提示
-                                    const btnRect = e.currentTarget.getBoundingClientRect();
-                                    UIToolkit.showStatusTip(
-                                        e.currentTarget,
-                                        'loading',
-                                        '提示詞優化中',
-                                        { x: btnRect.left + btnRect.width / 2, y: btnRect.top }
-                                    );
-
-                                    result = await APIService.llmExpandPromptStream(
-                                        inputValue,
-                                        request_id,
-                                        (chunk) => {
-                                            // 流式回撥：實時更新輸入框內容
-                                            streamContent += chunk;
-                                            // 使用 setInputValue 更新輸入框（不觸發事件，避免頻繁抖動）
-                                            setInputValue(widget, streamContent, { silent: true });
-                                        }
-                                    );
-                                } else {
-                                    // 顯示阻塞式優化中提示
-                                    const btnRect = e.currentTarget.getBoundingClientRect();
-                                    UIToolkit.showStatusTip(
-                                        e.currentTarget,
-                                        'loading',
-                                        '提示詞優化中',
-                                        { x: btnRect.left + btnRect.width / 2, y: btnRect.top }
-                                    );
-
-                                    result = await APIService.llmExpandPrompt(inputValue, request_id);
-                                }
-
-                                // 流式完成後，取得最終內容
-                                const finalContent = streamContent || result?.data?.expanded || '';
-
-                                if (result && result.success && finalContent) {
-                                    // 最終更新（觸發事件和高亮）
-                                    this.updateInputWithHighlight(widget, finalContent);
-
-                                    // 新增擴寫結果到歷史記錄（只記錄最終結果）
-                                    HistoryCacheService.addHistory({
-                                        workflow_id: widget.nodeInfo?.workflow_id || '',
-                                        node_id: widget.nodeId,
-                                        input_id: widget.inputId,
-                                        content: finalContent,
-                                        operation_type: 'expand',
-                                        request_id: request_id,
-                                        timestamp: Date.now()
-                                    });
-
-                                    // 重置撤銷狀態
-                                    HistoryCacheService.initUndoState(widget.nodeId, widget.inputId, finalContent);
-
-                                    // 更新按鈕狀態
-                                    UIToolkit.updateUndoRedoButtonState(widget, HistoryCacheService);
-
-                                    return {
-                                        success: true,
-                                        useCache: false,
-                                        tipType: 'success',
-                                        tipMessage: '提示詞優化完成'
-                                    };
-                                } else {
-                                    // 不在這裡顯示錯誤提示，直接丟擲錯誤讓 handleAsyncButtonOperation 處理
-                                    throw new Error(result?.error || '擴寫失敗');
-                                }
-                            } catch (error) {
-                                // 不在這裡顯示錯誤提示，直接丟擲錯誤讓 handleAsyncButtonOperation 處理
-                                throw error;
-                            }
-                        }
-                    );
                 },
                 visible: !isNoteNode && FEATURES.expand, // Note節點不顯示此按鈕
                 // 新增右鍵選單設定

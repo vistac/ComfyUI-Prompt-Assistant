@@ -327,10 +327,11 @@ export function syncTextareaSections(source, target) {
     });
 }
 
-export function showPromptTranslationDialog({ original, translated = "", targetLabel = "", getCurrentTargetValue = null, onApply, onRequestStart }) {
+export function showPromptTranslationDialog({ original, translated = "", targetLabel = "", getCurrentTargetValue = null, onApply, onRequestStart, allowEmptySource = false, systemPromptOverride = null }) {
     injectStyle();
 
     let modal;
+    let originalInput;
     let translationInput;
     let translationStatus;
     let promptInput;
@@ -435,9 +436,9 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
 
     const startChat = async (instruction = "", { autoSync = false } = {}) => {
         if (disposed) return null;
-        const source = original || "";
+        const source = originalInput?.value?.trim() || original || "";
         const translation = translationInput?.value?.trim() || "";
-        if (!source && !translation) return null;
+        if (!source && !translation && !allowEmptySource) return null;
 
         cancelChat();
         promptInput.value = "";
@@ -459,10 +460,12 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             const context = {
                 mode,
                 target: { label: targetLabel || "未指定" },
-                lastPrompt: getCurrentTargetValue?.() ?? source,
+                lastPrompt: source || getCurrentTargetValue?.() || "",
                 conditions: translation,
             };
-            const system = systemPrompt(context);
+            const system = systemPromptOverride
+                ? (typeof systemPromptOverride === "function" ? systemPromptOverride(context) : systemPromptOverride)
+                : systemPrompt(context);
             const user = instruction || "請依照目前 prompt 與條件列輸出最終英文 prompt。請直接輸出完整格式，不要詢問是否輸出。";
 
             const result = await APIService.formatPromptStream({
@@ -538,6 +541,7 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
             grid.className = "pa-translation-grid grid grid-cols-2 gap-3";
 
             const originalField = createField("原始 Prompt", original, true);
+            originalInput = originalField.textarea;
             originalApplyButton = createApplyButton("寫入目前左欄到目標", () => {
                 onApply?.(originalField.textarea.value, "original");
                 dispose();
@@ -586,6 +590,8 @@ export function showPromptTranslationDialog({ original, translated = "", targetL
                 translationInput.scrollTop = 0;
                 translationStatus.className = "text-xs opacity-70";
                 translationStatus.textContent = parsed.chinese ? "Response 已同步" : "Response 無中文分析";
+                chatReady = Boolean(english);
+                applyBusyUi(globalQueryCount > 0);
                 refreshOriginalApply();
                 return true;
             };

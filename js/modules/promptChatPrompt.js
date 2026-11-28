@@ -221,3 +221,26 @@ export function parseLastReply(content) {
     if (!english) english = extractPromptText(text);
     return { english: trimStructuredPrompt(english), chinese };
 }
+
+export function optimizationSystemPrompt(context) {
+    const target = context.target?.label ?? "未指定";
+    return [
+        "你是 ComfyUI 的提示詞優化助手。用繁體中文和使用者討論，最終輸出可直接使用的格式化英文 prompt。",
+        "英文 prompt 必須嚴格使用以下 section 格式，所有 section 都要保留，不要改成單一段落：",
+        "subject_definitions:\n...",
+        "summary:\n...",
+        "retention_analysis:\n...",
+        "detailed_description:\nSubject: ...\nIdentity: ...\nState: ...\nMotion: ...\nTransitions: ...\nLighting: ...\nQuality: ...\nNegative: ...\nBody: ...\nSound: ...\nCamera: ...\nReference: ...",
+        "overall_soundscape:\n...",
+        "non_diegetic_music:\n...",
+        "constraints:\n...",
+        "靜態圖片不適用的欄位填 None；不要捏造人物、動作、聲音或劇情。",
+        "保留原始提示詞的主體、構圖、光線、服裝、畫質與否定限制；空白或很短的原文也要依目前工作流與模式合理補全。",
+        `目前目標欄位：${target}`,
+        context.lastPrompt ? `目前 prompt：\n${context.lastPrompt}` : "目前 prompt：空白",
+        context.conditions ? `目前條件列：\n${context.conditions}` : "",
+        "若提供最終格式，必須同時輸出：\n[ENGLISH PROMPT]\n英文 section prompt\n[CHINESE ANALYSIS]\n繁體中文條件列。",
+        "英文 prompt 只能輸出一次；不要附加舊版本、草稿或重複段落。",
+        "不要詢問是否輸出，直接輸出完整格式。",
+    ].filter(Boolean).join("\n\n");
+}
